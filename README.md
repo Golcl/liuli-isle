@@ -6,6 +6,20 @@
 
 ![desktop](docs/screenshots/desktop.jpg)
 
+## 下载安装
+
+### [➜ 点击打开下载页面](https://golcl.github.io/liuli-isle/)
+
+下载页面：<https://golcl.github.io/liuli-isle/>
+
+也可以直接下载最新版安装包：[LiuliIsle-v0.2.1-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.2.1/LiuliIsle-v0.2.1-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
+
+1. 解压到任意目录（例如 `D:\application\LiuliIsle`）
+2. 双击 `LiuliIsle.exe` 运行，程序会常驻托盘（图标默认在托盘折叠区）
+3. 托盘右键 →「桌面管理器」开始分组；想放桌面快捷方式的话，给 `LiuliIsle.exe` 发送到桌面快捷方式即可
+
+> 当前版本：v0.2.1 · Windows 10 2004+ / Windows 11（x64）
+
 ## 功能
 
 - **桌面分组**：把桌面快捷方式、文件和文件夹拖进分组卡片；组内图标会被自动隐藏，退出时原样还原（连同原来的桌面格子位置）
@@ -60,7 +74,7 @@ src/LiuliIsle/          WPF 主程序（.NET 9, net9.0-windows10.0.26100.0）
   Glass*.cs / *.xaml    毛玻璃卡片、玻璃菜单、背景折射等 UI
 assets/                 图标 (icon.ico / icon.svg) 与默认壁纸
 mockup/                 早期 HTML 视觉原型
-docs/screenshots/       README 截图
+docs/                   下载页面 index.html（GitHub Pages）与截图
 ```
 
 ## 第三方组件与许可
