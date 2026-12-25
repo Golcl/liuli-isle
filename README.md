@@ -12,13 +12,13 @@
 
 下载页面：<https://golcl.github.io/liuli-isle/>
 
-也可以直接下载最新版安装包：[LiuliIsle-v0.2.2-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.2.2/LiuliIsle-v0.2.2-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
+也可以直接下载最新版安装包：[LiuliIsle-v0.2.3-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.2.3/LiuliIsle-v0.2.3-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
 
 1. 解压到任意目录（例如 `D:\application\LiuliIsle`）
 2. 双击 `LiuliIsle.exe` 运行，程序会常驻托盘（图标默认在托盘折叠区）
 3. 托盘右键 →「桌面管理器」开始分组；想放桌面快捷方式的话，给 `LiuliIsle.exe` 发送到桌面快捷方式即可
 
-> 当前版本：v0.2.2 · Windows 10 2004+ / Windows 11（x64）
+> 当前版本：v0.2.3 · Windows 10 2004+ / Windows 11（x64）
 
 ## 功能
 
@@ -31,6 +31,8 @@
 - **托盘常驻**：托盘图标 + 深色圆角右键菜单（图标列 / 分隔线 / 悬停高亮），双击打开管理器
 
 ## 截图
+
+![桌面框选：框选多张分组卡片后整组移动](docs/screenshots/select.jpg)
 
 | 桌面管理器 | 托盘菜单 |
 | --- | --- |
@@ -63,6 +65,9 @@ dotnet publish src\LiuliIsle\LiuliIsle.csproj -c Release -r win-x64 --self-conta
 | 托盘双击 | 打开桌面管理器 |
 | `LiuliIsle.exe --manager` | 启动时直接打开管理器 |
 | `LiuliIsle.exe --exit` | 让正在运行的实例正常退出（还原桌面图标与任务栏） |
+| 桌面空白处左键拖动 | 框选分组卡片（框住的卡片亮起蓝色描边）；松开后按住任意一张的标题栏即可整组移动 |
+| 卡片标题栏拖动 | 移动这张卡片；多选状态下拖任意一张 = 整组一起移动 |
+| Esc / 点击桌面空白处 | 取消卡片的选中 |
 
 运行数据（分组、设置）保存在 `data/liuli.json`：开发运行时在仓库根目录，发布版在 exe 同级目录。
 
