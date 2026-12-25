@@ -269,16 +269,33 @@ public static class TaskbarGlass
             "Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid > Rectangle#BackgroundFill",
             "Visibility=Collapsed");
         Control(2, "Rectangle#BackgroundStroke", "Visibility=Collapsed");
-        // 悬停时用的那一份任务栏背景（HoverFlyoutBackgroundControl）：同一套玻璃
+        // 任务栏图标上方的缩略图预览弹层（HoverFlyout）：
+        // 这层弹层的轮廓其实是 Grid#HoverFlyoutGrid 里的 Border#HoverFlyoutBackground（自带 8 的圆角和 1px 暗色描边），
+        // 而 TaskbarBackground#HoverFlyoutBackgroundControl 只是它里面的一层填充。
+        // 以前把玻璃边框画在里面的 Grid 上，外层的 Border 暗边还在，就变成了「白边外面还有一圈灰边」的双层边框。
+        // 现在：玻璃卡片直接画在外层 Border 上（圆角/描边和任务栏本体一致），内层 Grid 与填充全部清空。
         Control(3,
             "Taskbar.TaskbarBackground#HoverFlyoutBackgroundControl > Grid",
+            "Background:=<SolidColorBrush Color=\"Transparent\"/>",
+            "BorderThickness=0",
+            $"CornerRadius={radius}");
+        Control(4,
+            "Taskbar.TaskbarBackground#HoverFlyoutBackgroundControl > Grid > Rectangle#BackgroundFill",
+            "Visibility=Collapsed");
+        Control(10,
+            "Grid#HoverFlyoutGrid > Border#HoverFlyoutBackground",
             $"CornerRadius={radius}",
             "Background:=$GlassFill",
             "BorderThickness=1.5",
             "BorderBrush:=$GlassRim");
-        Control(4,
-            "Taskbar.TaskbarBackground#HoverFlyoutBackgroundControl > Grid > Rectangle#BackgroundFill",
-            "Visibility=Collapsed");
+        // 缩略图自己的悬停/选中高亮（TaskItemThumbnailView 里的 Border#BackgroundBorder）：
+        // 它默认铺满整块预览区域、只带 8 的小圆角，卡片圆角比它大时就会从四个角顶出去，
+        // 顺带把白色描边也盖住（Grid 的 CornerRadius 并不会裁剪子元素，所以只能改这个高亮本身）。
+        // 做法：让高亮往里收 2，圆角跟着卡片一起变，描边就能完整露出来。
+        Control(11,
+            "Taskbar.TaskItemThumbnailView > Grid > Border#BackgroundBorder",
+            $"CornerRadius={Math.Max(0, radius - 2)}",
+            "Margin=2");
         Control(5, "MenuFlyoutPresenter > Border",
             "Background:=$CommonBgBrush", "BorderThickness=0,0,0,0", "CornerRadius=14", "Padding=3,4,3,4");
         Control(6, "Border#OverflowFlyoutBackgroundBorder",

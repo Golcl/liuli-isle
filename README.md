@@ -12,13 +12,13 @@
 
 下载页面：<https://golcl.github.io/liuli-isle/>
 
-也可以直接下载最新版安装包：[LiuliIsle-v0.2.3-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.2.3/LiuliIsle-v0.2.3-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
+也可以直接下载最新版安装包：[LiuliIsle-v0.2.4-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.2.4/LiuliIsle-v0.2.4-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
 
 1. 解压到任意目录（例如 `D:\application\LiuliIsle`）
 2. 双击 `LiuliIsle.exe` 运行，程序会常驻托盘（图标默认在托盘折叠区）
 3. 托盘右键 →「桌面管理器」开始分组；想放桌面快捷方式的话，给 `LiuliIsle.exe` 发送到桌面快捷方式即可
 
-> 当前版本：v0.2.3 · Windows 10 2004+ / Windows 11（x64）
+> 当前版本：v0.2.4 · Windows 10 2004+ / Windows 11（x64）
 
 ## 功能
 
