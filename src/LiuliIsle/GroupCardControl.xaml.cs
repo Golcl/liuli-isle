@@ -24,6 +24,7 @@ public partial class GroupCardControl : UserControl
     readonly Button _moreButton = new();
     Border? _dropHighlight;
     Border? _caret;
+    Border? _hint;          // 空分组的「把应用或文件拖到这里」占位框（铺满图标区，随卡片尺寸变化）
 
     // 鼠标框选
     Border? _band;
@@ -407,6 +408,7 @@ public partial class GroupCardControl : UserControl
     {
         _iconWrap.Children.Clear();
         _iconCanvas.Children.Clear();
+        if (_hint != null) { _iconArea.Children.Remove(_hint); _hint = null; }
         _cells.Clear();
         _cellRoots.Clear();
         _caret = null;
@@ -420,16 +422,22 @@ public partial class GroupCardControl : UserControl
         {
             var hintText = Ui.Text("把应用或文件拖到这里", 12, secondary: true);
             hintText.HorizontalAlignment = HorizontalAlignment.Center;
+            hintText.VerticalAlignment = VerticalAlignment.Center;
             hintText.TextTrimming = TextTrimming.None;
-            var hint = new Border
+            // 占位框铺满整个图标区：卡片被拉宽 / 拉高时跟着一起变大变小（上边距与图标区一致）
+            _hint = new Border
             {
-                Width = 192,
                 CornerRadius = new CornerRadius(14),
                 Background = new SolidColorBrush(Color.FromArgb(0x14, 255, 255, 255)),
                 Child = hintText,
-                Padding = new Thickness(8, 28, 8, 28),
+                Padding = new Thickness(8),
+                Margin = new Thickness(0, 10, 0, 0),
+                MinHeight = 72,                              // 默认（自动高度）时和原来的 28+28 内边距一样高
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                IsHitTestVisible = false,                    // 不挡住空白处框选 / 拖放
             };
-            _iconWrap.Children.Add(hint);
+            _iconArea.Children.Insert(0, _hint);
             return;
         }
 
