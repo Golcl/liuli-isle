@@ -12,19 +12,20 @@
 
 下载页面：<https://golcl.github.io/liuli-isle/>
 
-也可以直接下载最新版安装包：[LiuliIsle-v0.2.1-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.2.1/LiuliIsle-v0.2.1-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
+也可以直接下载最新版安装包：[LiuliIsle-v0.2.2-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.2.2/LiuliIsle-v0.2.2-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
 
 1. 解压到任意目录（例如 `D:\application\LiuliIsle`）
 2. 双击 `LiuliIsle.exe` 运行，程序会常驻托盘（图标默认在托盘折叠区）
 3. 托盘右键 →「桌面管理器」开始分组；想放桌面快捷方式的话，给 `LiuliIsle.exe` 发送到桌面快捷方式即可
 
-> 当前版本：v0.2.1 · Windows 10 2004+ / Windows 11（x64）
+> 当前版本：v0.2.2 · Windows 10 2004+ / Windows 11（x64）
 
 ## 功能
 
 - **桌面分组**：把桌面快捷方式、文件和文件夹拖进分组卡片；组内图标会被自动隐藏，退出时原样还原（连同原来的桌面格子位置）
 - **卡片外观**：背景效果（默认 / 透明 / 毛玻璃）、白雾浓度、圆角、阴影强度、毛玻璃参数、液态玻璃边缘折射……改完立刻生效
 - **分组管理**：新建 / 重命名 / 删除分组；卡片可拖动换位、调整大小、整组排序
+- **桌面框选**：在桌面空白处左键拖出选框，一次选中多张分组卡片，按住任意一张的标题栏即可整组移动（Esc 或点击空白处取消）
 - **桌面管理器**：分组、外观、通用 三页设置
 - **任务栏毛玻璃**：内置任务栏样式模块（Windows 11），可调圆角、模糊、色调
 - **托盘常驻**：托盘图标 + 深色圆角右键菜单（图标列 / 分隔线 / 悬停高亮），双击打开管理器

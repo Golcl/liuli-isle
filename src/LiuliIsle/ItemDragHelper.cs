@@ -74,12 +74,12 @@ public sealed class ItemDragHelper
             card.SelectRangeTo(item);                // Shift：从上次点击的那项连续选到这项
             _suppressClick = true;
         }
-        else if (!(card.IsSelected(item) && card.SelectionCount > 1))
+        else if (!card.IsSelected(item))
         {
-            // 普通按下：按在未选中的图标上 → 选区收敛到它
-            card.SelectSingle(item);
+            // 普通点击（不是多选）：不显示选中效果；卡片里原来有多选的话顺手清掉，拖起来也只拖这一个
+            if (card.SelectionCount > 0) card.ClearSelection();
         }
-        // 否则是按在已多选的某一项上：先保留选区（可能要整体拖动），松开时若没有拖动再收敛成只选它
+        // 否则是按在已多选的某一项上：先保留选区（可能要整体拖动），松开时若没有拖动再清掉
 
         tile.CaptureMouse();
         tile.MouseMove += OnMove;
@@ -119,8 +119,8 @@ public sealed class ItemDragHelper
         ResetState();
         if (card == null || item == null || suppress) return;
 
-        // 在多选里的某一项上点了一下（没拖动）：选区收敛成只选它
-        if (card.IsSelected(item) && card.SelectionCount > 1) card.SelectSingle(item);
+        // 在多选里的某一项上点了一下（没拖动）：结束多选，清掉选中效果
+        if (card.IsSelected(item) && card.SelectionCount > 1) card.ClearSelection();
         _clicked(card, item, clicks, mini);
     }
 

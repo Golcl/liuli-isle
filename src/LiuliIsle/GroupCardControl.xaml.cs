@@ -25,6 +25,7 @@ public partial class GroupCardControl : UserControl
     Border? _dropHighlight;
     Border? _caret;
     Border? _hint;          // 空分组的「把应用或文件拖到这里」占位框（铺满图标区，随卡片尺寸变化）
+    double _cardRadius = 18;   // 卡片圆角（跟 GlassCard 一致，用于选中高亮环的圆角）
 
     // 鼠标框选
     Border? _band;
@@ -72,6 +73,7 @@ public partial class GroupCardControl : UserControl
         InitializeComponent();
         BuildLayout();
 
+        SizeChanged += (_, _) => UpdateSelRingRadius();
         _moreButton.Click += (_, _) => MenuRequested?.Invoke(Group, _moreButton);
         _renameBox.KeyDown += OnRenameKey;
         _renameBox.LostFocus += (_, _) => CommitRename(true);
@@ -159,6 +161,26 @@ public partial class GroupCardControl : UserControl
     {
         if (_dropHighlight != null)
             _dropHighlight.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ---------------- 桌面上的「卡片选中」状态（桌面左键框选 / 多选后整组拖动） ----------------
+
+    /// <summary>这张卡片当前是不是被桌面框选选中了。</summary>
+    public bool IsCardSelected { get; private set; }
+
+    public void SetCardSelected(bool on)
+    {
+        if (IsCardSelected == on) return;
+        IsCardSelected = on;
+        CardSelRing.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>选中高亮环的圆角跟玻璃卡片的有效圆角保持一致。</summary>
+    void UpdateSelRingRadius()
+    {
+        double bySize = Math.Min(30, Math.Min(ActualWidth, ActualHeight) * 0.11);
+        double r = Math.Clamp(Math.Max(_cardRadius, bySize), 4, 48);
+        CardSelRing.CornerRadius = new CornerRadius(r);
     }
 
     // ---------------- 选区（Ctrl / Shift 点选、鼠标框选） ----------------
@@ -378,8 +400,10 @@ public partial class GroupCardControl : UserControl
     public void ApplyAppearance(LiuliSettings s, ImageSource? clear, ImageSource? blur)
     {
         Glass.ApplyAppearance(s, clear, blur);
+        _cardRadius = s.CardRadius;
         if (_dropHighlight != null)
             _dropHighlight.CornerRadius = new CornerRadius(Math.Max(4, s.CardRadius - 3));
+        UpdateSelRingRadius();
     }
 
     public void RefreshBackdrops(ImageSource? clear, ImageSource? blur)

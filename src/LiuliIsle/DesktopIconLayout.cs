@@ -155,6 +155,55 @@ public static class DesktopIconLayout
         return result;
     }
 
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+    /// <summary>
+    /// 桌面上每个图标当前占的格子（屏幕物理像素矩形）。
+    /// 桌面左键框选分组卡时用来判断「这一下是点在桌面图标上还是空白处」：点在图标上就交还给系统。
+    /// 注意：里面是 Shell COM 调用，只能在正常消息循环里调用（定时器 / 普通 UI 事件），
+    /// 绝不能在全局鼠标钩子里调用（钩子回调里会 RPC_E_CANTCALLOUT）。拿不到桌面视图时返回 null。
+    /// </summary>
+    public static List<System.Windows.Rect>? ScreenIconRects()
+    {
+        var rects = new List<System.Windows.Rect>();
+        var fv = GetView();
+        if (fv == null) return null;
+        try
+        {
+            if (fv.ItemCount(0, out int count) != 0) return null;
+            if (count <= 0) return rects;
+
+            POINT spacing = default;
+            if (fv.GetSpacing(out spacing) != 0 || spacing.X <= 0 || spacing.Y <= 0)
+                fv.GetDefaultSpacing(out spacing);
+            if (spacing.X <= 0) spacing.X = 75;
+            if (spacing.Y <= 0) spacing.Y = 75;
+
+            // 桌面图标列表视图客户区的左上角（屏幕物理像素）
+            POINT origin = default;
+            var defView = DesktopIcons.FindDefView();
+            var list = defView != IntPtr.Zero ? Native.FindWindowEx(defView, IntPtr.Zero, "SysListView32", null) : IntPtr.Zero;
+            if (list != IntPtr.Zero) ClientToScreen(list, ref origin);
+
+            for (int i = 0; i < count; i++)
+            {
+                if (fv.Item(i, out IntPtr pidl) != 0 || pidl == IntPtr.Zero) continue;
+                try
+                {
+                    if (fv.GetItemPosition(pidl, out POINT pt) == 0)
+                        rects.Add(new System.Windows.Rect(origin.X + pt.X, origin.Y + pt.Y, spacing.X, spacing.Y));
+                }
+                finally { Marshal.FreeCoTaskMem(pidl); }
+            }
+        }
+        catch { return null; }
+        finally
+        {
+            try { Marshal.FinalReleaseComObject(fv); } catch { }
+        }
+        return rects;
+    }
+
     /// <summary>把某个桌面图标放到指定格子（坐标来自 Snapshot / GetItemPosition）。</summary>
     public static SetResult TrySetPosition(string path, int x, int y)
     {

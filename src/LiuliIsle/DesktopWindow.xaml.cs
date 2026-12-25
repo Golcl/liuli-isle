@@ -34,8 +34,24 @@ public partial class DesktopWindow : Window
     FrameworkElement? _dragCard;
     UIElement? _dragSurface;
     Point _dragStart;
-    double _dragOrigX, _dragOrigY;
     bool _draggingCard;
+    readonly List<(FrameworkElement el, double x, double y)> _dragSet = new();   // 这次拖动带着一起走的卡片
+
+    // 卡片选区（桌面左键框选）：选中的卡片带高亮，之后拖任意一张选中的卡 = 整组一起移动
+    readonly HashSet<GroupCardControl> _selCards = new();
+    IntPtr _hwnd;
+    IntPtr _mouseHook;
+    Native.LowLevelMouseProc? _mouseProc;
+    bool _hookDown;                  // 已经吃掉一次「桌面空白处左键按下」，等它松开
+    int _hookX, _hookY;              // 最近一次光标位置（屏幕物理像素）
+    bool _marqueeOn;
+    bool _marqueeMoved;
+    Point _marqueeStart;
+    Border? _marqueeBand;
+    DispatcherTimer? _marqueeTimer;
+    List<Rect> _iconRects = new();
+    long _iconRectsAt;
+    DispatcherTimer? _iconRectsTimer;
 
     // 从系统桌面把图标拖到卡片上
     GroupCardControl? _dropHover;
@@ -112,6 +128,12 @@ public partial class DesktopWindow : Window
         int ex = Native.GetWindowLong(hwnd, Native.GWL_EXSTYLE);
         Native.SetWindowLong(hwnd, Native.GWL_EXSTYLE, ex | Native.WS_EX_TOOLWINDOW);
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+        _hwnd = hwnd;
+        HookDesktopMouse();
+        // 桌面图标格子缓存：定时在正常消息循环里刷新（绝不在鼠标钩子里做 COM 枚举）
+        _iconRectsTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1200) };
+        _iconRectsTimer.Tick += (_, _) => { if (IsLoaded && _hwnd != IntPtr.Zero) RefreshIconRectsIfStale(); };
+        _iconRectsTimer.Start();
 
         Native.SetWindowPos(hwnd, InsertAboveShell(), 0, 0, 0, 0,
             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
@@ -165,6 +187,9 @@ public partial class DesktopWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        UnhookDesktopMouse();
+        _marqueeTimer?.Stop();
+        _iconRectsTimer?.Stop();
         _styleTimer.Stop();
         _shellWatch.Stop();
         _rePin.Stop();
@@ -262,6 +287,7 @@ public partial class DesktopWindow : Window
     {
         if (_draggingCard || _resizeCard != null) return;
         CardsCanvas.Children.Clear();
+        _selCards.Clear();
         _dropHover = null;
         var settings = AppState.Data.Settings;
         double w = ActualWidth > 10 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
@@ -567,10 +593,13 @@ public partial class DesktopWindow : Window
         AppState.NotifyGroups(this);
     }
 
-    // ---------------- 卡片拖动（自由摆放） ----------------
+    // ---------------- 卡片拖动（自由摆放 / 多选后整组一起拖） ----------------
 
     void AttachCardDrag(GroupCardControl card)
         => AttachDragCore(card, card.DragSurface, src => card.NameContainsRenameBox(src));
+
+    static double LeftOf(FrameworkElement el) { var v = Canvas.GetLeft(el); return double.IsNaN(v) ? 0 : v; }
+    static double TopOf(FrameworkElement el) { var v = Canvas.GetTop(el); return double.IsNaN(v) ? 0 : v; }
 
     /// <summary>按住 surface 拖动 card 在桌面上自由摆放。inRenameBox 不为 null 时，落在改名框里的按下不算拖动。</summary>
     void AttachDragCore(FrameworkElement card, UIElement surface, Func<DependencyObject?, bool>? inRenameBox)
@@ -585,11 +614,21 @@ public partial class DesktopWindow : Window
             _dragCard = card;
             _dragSurface = surface;
             _dragStart = e.GetPosition(CardsCanvas);
-            _dragOrigX = Canvas.GetLeft(card);
-            _dragOrigY = Canvas.GetTop(card);
-            if (double.IsNaN(_dragOrigX)) _dragOrigX = 0;
-            if (double.IsNaN(_dragOrigY)) _dragOrigY = 0;
             _draggingCard = false;
+
+            // 多选：按在选中的卡片上 → 选中的卡片整组一起拖；
+            // 按在没选中的卡片（或者「＋ 新建分组」）上 → 先取消多选，只拖这一张。
+            _dragSet.Clear();
+            if (card is GroupCardControl gc && _selCards.Contains(gc) && _selCards.Count > 1)
+            {
+                foreach (var c in _selCards) _dragSet.Add((c, LeftOf(c), TopOf(c)));
+            }
+            else
+            {
+                if (_selCards.Count > 0) ClearCardSelection();
+                _dragSet.Add((card, LeftOf(card), TopOf(card)));
+            }
+
             surface.CaptureMouse();
             e.Handled = true;
         };
@@ -607,26 +646,54 @@ public partial class DesktopWindow : Window
                 var d = p - _dragStart;
                 if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
                 _draggingCard = true;
-                Panel.SetZIndex(card, 800);
-                card.Opacity = 0.94;
+                foreach (var it in _dragSet)
+                {
+                    Panel.SetZIndex(it.el, 800);
+                    it.el.Opacity = 0.94;
+                }
             }
             double sw = ActualWidth > 10 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
             double sh = ActualHeight > 10 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
-            Canvas.SetLeft(card, Math.Clamp(_dragOrigX + p.X - _dragStart.X, 8, Math.Max(8, sw - card.ActualWidth - 8)));
-            Canvas.SetTop(card, Math.Clamp(_dragOrigY + p.Y - _dragStart.Y, 8, Math.Max(8, sh - card.ActualHeight - 8)));
+            double dx = p.X - _dragStart.X, dy = p.Y - _dragStart.Y;
+            ClampDragDelta(sw, sh, ref dx, ref dy);
+            foreach (var it in _dragSet)
+            {
+                Canvas.SetLeft(it.el, it.x + dx);
+                Canvas.SetTop(it.el, it.y + dy);
+            }
             e.Handled = true;
         };
         surface.MouseLeftButtonUp += (_, e) =>
         {
             if (_dragCard != card) return;
             bool wasDragging = _draggingCard;
+            bool collapse = !wasDragging && card is GroupCardControl g && _selCards.Count > 1 && _selCards.Contains(g);
             EndCardDrag(true);
             if (wasDragging) e.Handled = true;   // 只有真的拖了才吃掉这次松开（否则算一次点击，比如「新建分组」）
+            else if (collapse) SetCardSelection(new[] { (GroupCardControl)card });   // 在多选里点了某一张卡：回到只选它
         };
         surface.LostMouseCapture += (_, _) =>
         {
             if (_dragCard == card) EndCardDrag(_draggingCard);
         };
+    }
+
+    /// <summary>把整组卡片的位移夹在屏幕内：保持选中卡片之间的相对位置，碰到边就一起停。</summary>
+    void ClampDragDelta(double sw, double sh, ref double dx, ref double dy)
+    {
+        double minX = double.MaxValue, maxR = double.MinValue, minY = double.MaxValue, maxB = double.MinValue;
+        foreach (var it in _dragSet)
+        {
+            double w = it.el.ActualWidth, h = it.el.ActualHeight;
+            minX = Math.Min(minX, it.x);
+            maxR = Math.Max(maxR, it.x + w);
+            minY = Math.Min(minY, it.y);
+            maxB = Math.Max(maxB, it.y + h);
+        }
+        double loX = 8 - minX, hiX = Math.Max(loX, sw - 8 - maxR);
+        double loY = 8 - minY, hiY = Math.Max(loY, sh - 8 - maxB);
+        dx = Math.Clamp(dx, loX, hiX);
+        dy = Math.Clamp(dy, loY, hiY);
     }
 
     void EndCardDrag(bool commit)
@@ -639,33 +706,249 @@ public partial class DesktopWindow : Window
         var surface = _dragSurface;
         _dragSurface = null;
         if (surface != null && surface.IsMouseCaptured) surface.ReleaseMouseCapture();
-        card.Opacity = 1;
-        Panel.SetZIndex(card, 0);
-        if (!wasDragging) return;
+
+        foreach (var it in _dragSet)
+        {
+            it.el.Opacity = 1;
+            Panel.SetZIndex(it.el, 0);
+        }
+
+        if (!wasDragging)
+        {
+            _dragSet.Clear();
+            return;
+        }
 
         if (commit)
         {
-            if (card is GroupCardControl gc)
+            bool groups = false, plus = false;
+            foreach (var it in _dragSet)
             {
-                gc.Group.DeskX = Canvas.GetLeft(card);
-                gc.Group.DeskY = Canvas.GetTop(card);
-                AppState.NotifyGroups(this);
+                if (it.el is GroupCardControl gc)
+                {
+                    gc.Group.DeskX = Canvas.GetLeft(gc);
+                    gc.Group.DeskY = Canvas.GetTop(gc);
+                    groups = true;
+                }
+                else
+                {
+                    // 「新建分组」卡的位置记在设置里（null = 没拖过，继续用默认槽位）
+                    AppState.Data.Settings.PlusDeskX = Canvas.GetLeft(it.el);
+                    AppState.Data.Settings.PlusDeskY = Canvas.GetTop(it.el);
+                    plus = true;
+                }
             }
-            else
-            {
-                // 「新建分组」卡的位置记在设置里（null = 没拖过，继续用默认槽位）
-                AppState.Data.Settings.PlusDeskX = Canvas.GetLeft(card);
-                AppState.Data.Settings.PlusDeskY = Canvas.GetTop(card);
-                AppState.SaveSoon();
-            }
+            if (plus) AppState.SaveSoon();
+            if (groups) AppState.NotifyGroups(this);
         }
         else
         {
-            Canvas.SetLeft(card, _dragOrigX);
-            Canvas.SetTop(card, _dragOrigY);
+            foreach (var it in _dragSet)
+            {
+                Canvas.SetLeft(it.el, it.x);
+                Canvas.SetTop(it.el, it.y);
+            }
         }
+        _dragSet.Clear();
     }
 
+    // ---------------- 桌面左键框选分组卡 ----------------
+    //
+    // 桌面层窗口的空白处是透明的，左键按在桌面空白处时消息本来会交给系统桌面（系统会自己框选桌面图标）。
+    // 这里挂一个全局鼠标钩子，只接管「桌面空白处（不在卡片上、也不在桌面图标上）」的左键按下：
+    // 吃掉这次按下（系统桌面不再画自己的选框），改在 Overlay 上画我们的选框；框到的分组卡进入「卡片选区」，
+    // 之后按住任意一张选中的卡片（标题栏）拖动，选中的卡片就整组一起移动。
+
+    void HookDesktopMouse()
+    {
+        if (_mouseHook != IntPtr.Zero) return;
+        _mouseProc = DesktopMouseHook;
+        _mouseHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, _mouseProc, IntPtr.Zero, 0);
+    }
+
+    void UnhookDesktopMouse()
+    {
+        if (_mouseHook != IntPtr.Zero) { Native.UnhookWindowsHookEx(_mouseHook); _mouseHook = IntPtr.Zero; }
+        _mouseProc = null;
+    }
+
+    IntPtr DesktopMouseHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0)
+        {
+            int msg = wParam.ToInt32();
+            if (msg == Native.WM_LBUTTONDOWN)
+            {
+                var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
+                if (_hookDown || _marqueeOn) { _hookDown = false; EndMarquee(true); }   // 上一次的松开没收到：先把上次收尾
+                if (CanStartMarquee(info.X, info.Y))
+                {
+                    _hookDown = true;
+                    _hookX = info.X;
+                    _hookY = info.Y;
+                    Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(BeginMarquee));
+                    return (IntPtr)1;                    // 吃掉：不让系统桌面开始它自己的框选
+                }
+            }
+            else if (_hookDown && msg == Native.WM_MOUSEMOVE)
+            {
+                var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
+                _hookX = info.X;
+                _hookY = info.Y;
+                return (IntPtr)1;
+            }
+            else if (_hookDown && msg == Native.WM_LBUTTONUP)
+            {
+                var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
+                _hookX = info.X;
+                _hookY = info.Y;
+                _hookDown = false;
+                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => EndMarquee(true)));
+                return (IntPtr)1;
+            }
+        }
+        return Native.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+    }
+
+    /// <summary>这次左键按下能不能由我们接管（桌面空白处 = 桌面窗口 + 不在卡片 / 菜单上 + 不在桌面图标上）。</summary>
+    bool CanStartMarquee(int px, int py)
+    {
+        if (!IsLoaded || _hwnd == IntPtr.Zero) return false;
+        if (_resizeCard != null || _draggingCard || _itemDrag.IsDragging || _marqueeOn || _hookDown) return false;
+
+        IntPtr hit = Native.WindowFromPoint(new Native.POINT { X = px, Y = py });
+        if (hit == IntPtr.Zero) return false;
+        if (Native.GetAncestor(hit, Native.GA_ROOT) == _hwnd) return false;   // 卡片 / 菜单 / 提示条：交给窗口自己处理
+
+        // 只在桌面层窗口覆盖的那块屏幕上接管（其它显示器上的桌面保持系统原样）
+        double scale = Native.GetDpiForWindow(_hwnd) / 96.0;
+        if (scale <= 0) scale = 1;
+        if (px < Left * scale || px >= (Left + Width) * scale || py < Top * scale || py >= (Top + Height) * scale) return false;
+
+        // 只接管桌面（SysListView32 / SHELLDLL_DefView / Progman / WorkerW）
+        string cls = Native.ClassName(hit);
+        if (cls != "SysListView32" && cls != "SHELLDLL_DefView" && cls != "Progman" && cls != "WorkerW") return false;
+
+        // 点在桌面图标上：交给系统（桌面图标还能正常点选、拖动）。
+        // 图标格子由定时器维护的缓存给出——鼠标钩子里绝不能做 COM 调用（会 RPC_E_CANTCALLOUT）。
+        foreach (var r in _iconRects)
+            if (px >= r.Left && px < r.Right && py >= r.Top && py < r.Bottom) return false;
+        return true;
+    }
+
+    void RefreshIconRectsIfStale()
+    {
+        long now = Environment.TickCount64;
+        if (_iconRectsAt != 0 && now - _iconRectsAt < 1000) return;
+        _iconRectsAt = now;
+        try
+        {
+            var fresh = DesktopIconLayout.ScreenIconRects();
+            if (fresh != null) _iconRects = fresh;      // null = 这次没测到（拿不到桌面视图），保留上一次的结果
+        }
+        catch { }
+    }
+
+    /// <summary>物理像素（屏幕坐标）→ 窗口内 DIP（= CardsCanvas 坐标）。</summary>
+    Point ToCanvasPoint(int px, int py)
+    {
+        double scale = Native.GetDpiForWindow(_hwnd) / 96.0;
+        if (scale <= 0) scale = 1;
+        return new Point(px / scale - Left, py / scale - Top);
+    }
+
+    void BeginMarquee()
+    {
+        if (_marqueeOn || !IsLoaded) return;
+        _marqueeOn = true;
+        _marqueeMoved = false;
+        _marqueeStart = ToCanvasPoint(_hookX, _hookY);
+        if (_marqueeTimer == null)
+        {
+            _marqueeTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
+            _marqueeTimer.Tick += (_, _) => OnMarqueeTick();
+        }
+        _marqueeTimer.Start();
+    }
+
+    void OnMarqueeTick()
+    {
+        if (!_marqueeOn) { _marqueeTimer?.Stop(); return; }
+
+        // 按了 Esc → 取消这次框选（保留原来的选区）
+        if ((Native.GetAsyncKeyState(Native.VK_ESCAPE) & 0x8000) != 0) { _hookDown = false; EndMarquee(false); return; }
+
+        var p = ToCanvasPoint(_hookX, _hookY);
+        var rect = new Rect(_marqueeStart, p);
+        if (!_marqueeMoved && rect.Width < 5 && rect.Height < 5) return;
+        _marqueeMoved = true;
+        ShowMarqueeBand(rect);
+        ApplyMarqueeSelection(rect);
+    }
+
+    void ShowMarqueeBand(Rect rect)
+    {
+        if (_marqueeBand == null)
+        {
+            _marqueeBand = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Color.FromArgb(0x30, 0x7A, 0xB8, 0xFF)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0xDD, 0x9C, 0xD0, 0xFF)),
+                BorderThickness = new Thickness(1),
+                Visibility = Visibility.Collapsed,
+            };
+            Overlay.Children.Add(_marqueeBand);
+        }
+        Canvas.SetLeft(_marqueeBand, rect.X);
+        Canvas.SetTop(_marqueeBand, rect.Y);
+        _marqueeBand.Width = Math.Max(1, rect.Width);
+        _marqueeBand.Height = Math.Max(1, rect.Height);
+        _marqueeBand.Visibility = Visibility.Visible;
+    }
+
+    void ApplyMarqueeSelection(Rect rect)
+    {
+        var now = new List<GroupCardControl>();
+        foreach (var c in CardsCanvas.Children.OfType<GroupCardControl>())
+        {
+            var r = new Rect(LeftOf(c), TopOf(c), c.ActualWidth, c.ActualHeight);
+            if (r.IntersectsWith(rect)) now.Add(c);
+        }
+        SetCardSelection(now);
+    }
+
+    void EndMarquee(bool commit)
+    {
+        if (!_marqueeOn) return;
+        _marqueeOn = false;
+        _marqueeTimer?.Stop();
+        _hookDown = false;
+        if (_marqueeBand != null) _marqueeBand.Visibility = Visibility.Collapsed;
+        if (!commit) return;                       // Esc：撤销这次框选，保留原来的选区
+        if (!_marqueeMoved) ClearCardSelection();  // 只是点了一下桌面空白处：取消卡片的选中
+        else if (_selCards.Count >= 2)
+            Toasts.Show(ToastLayer, $"已选中 {_selCards.Count} 个分组 · 按住任意一张卡片的标题栏拖动，即可整组移动");
+        _marqueeMoved = false;
+    }
+
+    /// <summary>设置「卡片选区」（桌面框选的结果）。</summary>
+    void SetCardSelection(IEnumerable<GroupCardControl> cards)
+    {
+        var want = new HashSet<GroupCardControl>(cards);
+        foreach (var c in _selCards)
+            if (!want.Contains(c)) c.SetCardSelected(false);
+        foreach (var c in want) c.SetCardSelected(true);
+        _selCards.Clear();
+        foreach (var c in want) _selCards.Add(c);
+    }
+
+    void ClearCardSelection()
+    {
+        if (_selCards.Count == 0) return;
+        foreach (var c in _selCards) c.SetCardSelected(false);
+        _selCards.Clear();
+    }
     // ---------------- 分组菜单 ----------------
 
     List<GlassMenuItem> CardMenuItems(GroupCardControl card)
@@ -790,8 +1073,9 @@ public partial class DesktopWindow : Window
         if (!GroupOrder.MoveItems(group, items, boundary)) return;
         AppState.NotifyGroups(this);
         RenderCards();
-        // 重排后这些图标仍保持选中
-        CardsCanvas.Children.OfType<GroupCardControl>().FirstOrDefault(c => c.Group == group)?.SelectItems(items);
+        // 多选整体重排后这些图标仍保持选中；单个图标拖动只是换位置，不留下选中效果
+        if (items.Count > 1)
+            CardsCanvas.Children.OfType<GroupCardControl>().FirstOrDefault(c => c.Group == group)?.SelectItems(items);
     }
 
     /// <summary>某张卡片开始改选区（点选 / 框选）时，清掉其它卡片的选中。</summary>
@@ -942,6 +1226,11 @@ public partial class DesktopWindow : Window
         else if (_itemDrag.IsDragging)
         {
             _itemDrag.Cancel();
+            e.Handled = true;
+        }
+        else if (_selCards.Count > 0)
+        {
+            ClearCardSelection();
             e.Handled = true;
         }
         else if (ClearAllSelections())

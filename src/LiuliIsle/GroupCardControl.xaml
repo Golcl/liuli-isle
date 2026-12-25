@@ -3,5 +3,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:LiuliIsle"
              Width="224" MinHeight="120">
-    <local:GlassCard x:Name="Glass"/>
+    <Grid>
+        <local:GlassCard x:Name="Glass"/>
+        <!-- 桌面框选 / 点击卡片后的「选中」高亮：蓝边 + 淡蓝罩 + 一点外发光（不挡鼠标） -->
+        <Border x:Name="CardSelRing" CornerRadius="18" BorderThickness="2" Margin="1"
+                Visibility="Collapsed" IsHitTestVisible="False">
+            <Border.BorderBrush>
+                <SolidColorBrush Color="#E69CD0FF"/>
+            </Border.BorderBrush>
+            <Border.Background>
+                <SolidColorBrush Color="#265AA9FF"/>
+            </Border.Background>
+            <Border.Effect>
+                <DropShadowEffect Color="#5AA9FF" BlurRadius="16" ShadowDepth="0" Opacity="0.7"/>
+            </Border.Effect>
+        </Border>
+    </Grid>
 </UserControl>
