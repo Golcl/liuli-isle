@@ -1,0 +1,217 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+namespace LiuliIsle;
+
+/// <summary>
+/// 读取 / 设置桌面上图标的网格位置（通过桌面的 IFolderView）。
+/// 用途：图标被隐藏后再显示出来时，资源管理器会把它排到桌面末尾，
+/// 这里把它放回隐藏前所在的那个格子。
+/// </summary>
+public static class DesktopIconLayout
+{
+    public enum SetResult
+    {
+        /// <summary>桌面视图里找不到这个项目（可能视图还没刷新完，可以稍后重试）。</summary>
+        NotFound,
+        /// <summary>已放到目标位置。</summary>
+        Done,
+        /// <summary>目标格子已经被别的图标占了，保持资源管理器放的位置不动。</summary>
+        Occupied,
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct POINT { public int X; public int Y; }
+
+    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IServiceProvider
+    {
+        [PreserveSig] int QueryService(ref Guid guidService, ref Guid riid, out IntPtr ppvObject);
+    }
+
+    [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellBrowser
+    {
+        [PreserveSig] int GetWindow(out IntPtr phwnd);
+        [PreserveSig] int ContextSensitiveHelp(bool fEnterMode);
+        [PreserveSig] int InsertMenusSB(IntPtr hmenuShared, IntPtr lpMenuWidths);
+        [PreserveSig] int SetMenuSB(IntPtr hmenuShared, IntPtr holemenuRes, IntPtr hwndActiveObject);
+        [PreserveSig] int RemoveMenusSB(IntPtr hmenuShared);
+        [PreserveSig] int SetStatusTextSB(IntPtr pszStatusText);
+        [PreserveSig] int EnableModelessSB(bool fEnable);
+        [PreserveSig] int TranslateAcceleratorSB(IntPtr pmsg, ushort wID);
+        [PreserveSig] int BrowseObject(IntPtr pidl, uint wFlags);
+        [PreserveSig] int GetViewStateStream(uint grfMode, out IntPtr ppStrm);
+        [PreserveSig] int GetControlWindow(uint id, out IntPtr phwnd);
+        [PreserveSig] int SendControlMsg(uint id, uint uMsg, IntPtr wParam, IntPtr lParam, out IntPtr pret);
+        [PreserveSig] int QueryActiveShellView(out IntPtr ppshv);
+    }
+
+    [ComImport, Guid("cde725b0-ccc9-4519-917e-325d72fab4ce"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFolderView
+    {
+        [PreserveSig] int GetCurrentViewMode(out uint pViewMode);
+        [PreserveSig] int SetCurrentViewMode(uint ViewMode);
+        [PreserveSig] int GetFolder(ref Guid riid, out IntPtr ppv);
+        [PreserveSig] int Item(int iItemIndex, out IntPtr ppidl);
+        [PreserveSig] int ItemCount(uint uFlags, out int pcItems);
+        [PreserveSig] int Items(uint uFlags, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] int GetSelectionMarkedItem(out int piItem);
+        [PreserveSig] int GetFocusedItem(out int piItem);
+        [PreserveSig] int GetItemPosition(IntPtr pidl, out POINT ppt);
+        [PreserveSig] int GetSpacing(out POINT ppt);
+        [PreserveSig] int GetDefaultSpacing(out POINT ppt);
+        [PreserveSig] int GetAutoArrange();
+        [PreserveSig] int SelectItem(int iItem, uint dwFlags);
+        [PreserveSig] int SelectAndPositionItems(uint cidl, IntPtr apidl, IntPtr apt, uint dwFlags);
+    }
+
+    [DllImport("shell32.dll")] static extern int SHGetKnownFolderIDList(ref Guid rfid, uint flags, IntPtr hToken, out IntPtr ppidl);
+    [DllImport("shell32.dll")] static extern IntPtr ILCombine(IntPtr pidl1, IntPtr pidl2);
+    [DllImport("shell32.dll")] static extern void ILFree(IntPtr pidl);
+    [DllImport("shell32.dll")] static extern int SHGetNameFromIDList(IntPtr pidl, int sigdnName, out IntPtr ppszName);
+
+    static readonly Guid SID_STopLevelBrowser = new("4C96BE40-915C-11CF-99D3-00AA004AE837");
+    static readonly Guid IID_IShellBrowser = new("000214E2-0000-0000-C000-000000000046");
+    static readonly Guid FolderIdDesktop = new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
+    const int SIGDN_DESKTOPABSOLUTEPARSING = unchecked((int)0x80028000);
+    const uint SVSI_POSITIONITEM = 0x80;
+
+    /// <summary>拿到桌面的 IFolderView；失败返回 null。</summary>
+    static IFolderView? GetView()
+    {
+        try
+        {
+            var type = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"));   // ShellWindows
+            if (type == null) return null;
+            object? shellWindows = Activator.CreateInstance(type);
+            if (shellWindows == null) return null;
+
+            // FindWindowSW(Missing, Missing, SWC_DESKTOP=8, hwnd, SWFO_NEEDDISPATCH=1) → 桌面的 IDispatch
+            object? disp = type.InvokeMember("FindWindowSW", BindingFlags.InvokeMethod, null, shellWindows,
+                new object[] { Type.Missing, Type.Missing, 8, 0, 1 });
+            if (disp == null) return null;
+
+            Guid sid = SID_STopLevelBrowser, iid = IID_IShellBrowser;
+            int hr = ((IServiceProvider)disp).QueryService(ref sid, ref iid, out IntPtr browser);
+            if (hr != 0 || browser == IntPtr.Zero) return null;
+            hr = ((IShellBrowser)Marshal.GetObjectForIUnknown(browser)).QueryActiveShellView(out IntPtr view);
+            if (hr != 0 || view == IntPtr.Zero) return null;
+            return (IFolderView)Marshal.GetObjectForIUnknown(view);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    static string ParsingName(IntPtr desktopPidl, IntPtr childPidl)
+    {
+        try
+        {
+            IntPtr abs = ILCombine(desktopPidl, childPidl);
+            if (abs == IntPtr.Zero) return "";
+            try
+            {
+                if (SHGetNameFromIDList(abs, SIGDN_DESKTOPABSOLUTEPARSING, out IntPtr p) != 0 || p == IntPtr.Zero) return "";
+                try { return Marshal.PtrToStringUni(p) ?? ""; }
+                finally { Marshal.FreeCoTaskMem(p); }
+            }
+            finally { ILFree(abs); }
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>当前桌面上每个图标的格子位置：完整解析名（C:\... 路径 或 ::{CLSID}）→ 坐标。</summary>
+    public static Dictionary<string, (int X, int Y)> Snapshot()
+    {
+        var result = new Dictionary<string, (int X, int Y)>(StringComparer.OrdinalIgnoreCase);
+        var fv = GetView();
+        if (fv == null) return result;
+        IntPtr deskPidl = IntPtr.Zero;
+        try
+        {
+            if (fv.ItemCount(0, out int count) != 0) return result;
+            Guid fid = FolderIdDesktop;
+            SHGetKnownFolderIDList(ref fid, 0, IntPtr.Zero, out deskPidl);
+            for (int i = 0; i < count; i++)
+            {
+                if (fv.Item(i, out IntPtr pidl) != 0 || pidl == IntPtr.Zero) continue;
+                try
+                {
+                    fv.GetItemPosition(pidl, out POINT pt);
+                    string name = ParsingName(deskPidl, pidl);
+                    if (name.Length > 0 && !result.ContainsKey(name)) result[name] = (pt.X, pt.Y);
+                }
+                finally { Marshal.FreeCoTaskMem(pidl); }
+            }
+        }
+        catch { }
+        finally
+        {
+            if (deskPidl != IntPtr.Zero) ILFree(deskPidl);
+            try { Marshal.FinalReleaseComObject(fv); } catch { }
+        }
+        return result;
+    }
+
+    /// <summary>把某个桌面图标放到指定格子（坐标来自 Snapshot / GetItemPosition）。</summary>
+    public static SetResult TrySetPosition(string path, int x, int y)
+    {
+        var fv = GetView();
+        if (fv == null) return SetResult.NotFound;
+        IntPtr deskPidl = IntPtr.Zero;
+        IntPtr targetPidl = IntPtr.Zero;
+        try
+        {
+            if (fv.ItemCount(0, out int count) != 0) return SetResult.NotFound;
+            Guid fid = FolderIdDesktop;
+            SHGetKnownFolderIDList(ref fid, 0, IntPtr.Zero, out deskPidl);
+
+            bool occupied = false;
+            for (int i = 0; i < count; i++)
+            {
+                if (fv.Item(i, out IntPtr pidl) != 0 || pidl == IntPtr.Zero) continue;
+                fv.GetItemPosition(pidl, out POINT pt);
+                string name = ParsingName(deskPidl, pidl);
+                if (string.Equals(name, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (pt.X == x && pt.Y == y) { Marshal.FreeCoTaskMem(pidl); return SetResult.Done; }   // 已经在目标格子
+                    if (targetPidl != IntPtr.Zero) { Marshal.FreeCoTaskMem(targetPidl); targetPidl = IntPtr.Zero; }
+                    targetPidl = pidl;      // 位置可能还没对上，交给自己处理，晚点再释放
+                }
+                else
+                {
+                    if (pt.X == x && pt.Y == y) occupied = true;
+                    Marshal.FreeCoTaskMem(pidl);
+                }
+            }
+
+            if (targetPidl == IntPtr.Zero) return SetResult.NotFound;
+            if (occupied) return SetResult.Occupied;
+
+            IntPtr arr = Marshal.AllocHGlobal(IntPtr.Size);
+            IntPtr ptMem = Marshal.AllocHGlobal(8);
+            try
+            {
+                Marshal.WriteIntPtr(arr, targetPidl);
+                Marshal.WriteInt32(ptMem, 0, x);
+                Marshal.WriteInt32(ptMem, 4, y);
+                int hr = fv.SelectAndPositionItems(1, arr, ptMem, SVSI_POSITIONITEM);
+                return hr == 0 ? SetResult.Done : SetResult.NotFound;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(arr);
+                Marshal.FreeHGlobal(ptMem);
+            }
+        }
+        catch { return SetResult.NotFound; }
+        finally
+        {
+            if (targetPidl != IntPtr.Zero) Marshal.FreeCoTaskMem(targetPidl);
+            if (deskPidl != IntPtr.Zero) ILFree(deskPidl);
+            try { Marshal.FinalReleaseComObject(fv); } catch { }
+        }
+    }
+}

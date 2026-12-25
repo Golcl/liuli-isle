@@ -1,0 +1,19 @@
+LiuliIsle taskbar styling components
+=========================================
+
+native/bin/taskbar-styler.dll
+    "Windows 11 Taskbar Styler" 1.11.2 by Ramen Software (Windhawk mods).
+    Source: https://github.com/ramen-software/windhawk-mods (windows-11-taskbar-styler.wh.cpp)
+    License: GPL-3.0-or-later.
+
+native/bin/libc++.whl, native/bin/libunwind.whl
+    Runtime libraries shipped with Windhawk (LLVM libc++ / libunwind, Apache-2.0 with LLVM exception / MIT).
+
+native/bin/windhawk.dll
+    LiuliIsle's minimal host stub, built from native/stub/windhawk_stub.cpp.
+    Uses MinHook (BSD-2-Clause, native/third_party/minhook).
+    The host stub only exposes the settings/hook API needed by the styling module.
+
+These files are bundled so LiuliIsle can apply the blurred translucent taskbar by itself,
+without running Windhawk. If you redistribute LiuliIsle, comply with the GPL-3.0 terms for
+taskbar-styler.dll.

@@ -1,0 +1,22 @@
+<svg width="256" height="256" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="dot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#62c8ff"/>
+      <stop offset="1" stop-color="#0a6bff"/>
+    </linearGradient>
+    <radialGradient id="hl" cx=".3" cy=".25" r=".4">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".85"/>
+      <stop offset=".35" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g>
+    <rect x="3" y="3" width="20" height="20" rx="7" fill="url(#dot)"/>
+    <rect x="3" y="3" width="20" height="20" rx="7" fill="url(#hl)"/>
+    <rect x="25" y="3" width="20" height="20" rx="7" fill="url(#dot)"/>
+    <rect x="25" y="3" width="20" height="20" rx="7" fill="url(#hl)"/>
+    <rect x="3" y="25" width="20" height="20" rx="7" fill="url(#dot)"/>
+    <rect x="3" y="25" width="20" height="20" rx="7" fill="url(#hl)"/>
+    <rect x="25" y="25" width="20" height="20" rx="7" fill="url(#dot)"/>
+    <rect x="25" y="25" width="20" height="20" rx="7" fill="url(#hl)"/>
+  </g>
+</svg>

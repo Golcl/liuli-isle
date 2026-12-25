@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <CsWinRTEnabled>true</CsWinRTEnabled>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>琉璃岛</AssemblyTitle>
+    <Product>琉璃岛</Product>
+    <Version>0.2.0</Version>
+    <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
+    <RootNamespace>LiuliIsle</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <!-- 逐像素折射是每帧热循环，Debug 也开 JIT 优化，否则拖动时玻璃跟不上 -->
+    <Optimize>true</Optimize>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\**\*" Link="assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+
+  <!-- 内置任务栏半透明模糊：极简宿主 + 任务栏样式模块 + 运行时库（不依赖 Windhawk 安装） -->
+  <ItemGroup>
+    <None Include="native\bin\windhawk.dll" Link="native\windhawk.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="native\bin\taskbar-styler.dll" Link="native\taskbar-styler.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="native\bin\libc++.whl" Link="native\libc++.whl" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="native\bin\libunwind.whl" Link="native\libunwind.whl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D11" Version="2.4.2" />
+  </ItemGroup>
+
+</Project>

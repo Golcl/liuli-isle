@@ -1,0 +1,21 @@
+# Build output
+/src/LiuliIsle/bin/
+/src/LiuliIsle/obj/
+/src/LiuliIsle/native/obj/
+/dist/
+*.user
+
+# Local runtime data (contains user-specific desktop items)
+/data/
+
+# Dev scratch / local tooling
+/.dev/
+/.tools/
+/.shots/
+/shot-*.png
+
+# IDE
+.vs/
+.idea/
+# design reference material (third-party)
+/mockup/ref/

@@ -1,0 +1,74 @@
+# 琉璃岛 · LiuliIsle
+
+> 把桌面图标收进一块块「琉璃」卡片里的 Windows 桌面整理工具。
+
+琉璃岛把散落在桌面上的图标按组收进毛玻璃卡片，桌面从此干净清爽。卡片支持拖动、排序，圆角 / 模糊 / 阴影 / 液态玻璃折射等外观实时可调；还内置了 Windows 11 任务栏毛玻璃（无需安装 Windhawk）。
+
+![desktop](docs/screenshots/desktop.jpg)
+
+## 功能
+
+- **桌面分组**：把桌面快捷方式、文件和文件夹拖进分组卡片；组内图标会被自动隐藏，退出时原样还原（连同原来的桌面格子位置）
+- **卡片外观**：背景效果（默认 / 透明 / 毛玻璃）、白雾浓度、圆角、阴影强度、毛玻璃参数、液态玻璃边缘折射……改完立刻生效
+- **分组管理**：新建 / 重命名 / 删除分组；卡片可拖动换位、调整大小、整组排序
+- **桌面管理器**：分组、外观、通用 三页设置
+- **任务栏毛玻璃**：内置任务栏样式模块（Windows 11），可调圆角、模糊、色调
+- **托盘常驻**：托盘图标 + 深色圆角右键菜单（图标列 / 分隔线 / 悬停高亮），双击打开管理器
+
+## 截图
+
+| 桌面管理器 | 托盘菜单 |
+| --- | --- |
+| ![manager](docs/screenshots/manager.png) | ![tray](docs/screenshots/tray-menu.png) |
+
+## 环境要求
+
+- Windows 10 2004+（建议 Windows 11；任务栏毛玻璃仅 Windows 11 有效）
+- [.NET 9 SDK](https://dotnet.microsoft.com/download)（仅构建时需要，发布版自带运行时）
+
+## 构建
+
+```powershell
+dotnet build LiuliIsle.sln -c Debug
+```
+
+发布为自包含目录（win-x64，无需安装 .NET）：
+
+```powershell
+dotnet publish src\LiuliIsle\LiuliIsle.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o dist\LiuliIsle
+```
+
+## 使用
+
+运行 `LiuliIsle.exe` 后常驻托盘（图标默认在托盘折叠区）：
+
+| 操作 | 说明 |
+| --- | --- |
+| 托盘右键 | 打开桌面管理器 / 退出 |
+| 托盘双击 | 打开桌面管理器 |
+| `LiuliIsle.exe --manager` | 启动时直接打开管理器 |
+| `LiuliIsle.exe --exit` | 让正在运行的实例正常退出（还原桌面图标与任务栏） |
+
+运行数据（分组、设置）保存在 `data/liuli.json`：开发运行时在仓库根目录，发布版在 exe 同级目录。
+
+## 目录结构
+
+```
+LiuliIsle.sln
+src/LiuliIsle/          WPF 主程序（.NET 9, net9.0-windows10.0.26100.0）
+  native/               任务栏样式：极简宿主 stub + MinHook + 预编译的 taskbar-styler 模块
+  Glass*.cs / *.xaml    毛玻璃卡片、玻璃菜单、背景折射等 UI
+assets/                 图标 (icon.ico / icon.svg) 与默认壁纸
+mockup/                 早期 HTML 视觉原型
+docs/screenshots/       README 截图
+```
+
+## 第三方组件与许可
+
+见 [src/LiuliIsle/native/NOTICE.txt](src/LiuliIsle/native/NOTICE.txt)：
+
+- `taskbar-styler.dll` — Windows 11 Taskbar Styler（Windhawk mods，GPL-3.0-or-later）
+- `libc++.whl` / `libunwind.whl` — Windhawk 附带的运行时库
+- `MinHook` — BSD-2-Clause（`native/third_party/minhook`）
+
+再分发时请遵守上述组件的许可条款（尤其是 GPL-3.0）。
