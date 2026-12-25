@@ -13,7 +13,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyTitle>琉璃岛</AssemblyTitle>
     <Product>琉璃岛</Product>
-    <Version>0.2.2</Version>
+    <Version>0.2.3</Version>
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
     <RootNamespace>LiuliIsle</RootNamespace>
   </PropertyGroup>

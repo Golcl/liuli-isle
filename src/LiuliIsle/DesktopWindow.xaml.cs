@@ -792,10 +792,12 @@ public partial class DesktopWindow : Window
             }
             else if (_hookDown && msg == Native.WM_MOUSEMOVE)
             {
+                // 只记录位置，不能吃掉 WM_MOUSEMOVE —— 吃掉了系统就不移动鼠标光标，按住拖动时鼠标会“卡住不动”。
+                // 照常放行即可：系统桌面没收到按下，不会开始它自己的框选。
                 var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
                 _hookX = info.X;
                 _hookY = info.Y;
-                return (IntPtr)1;
+                return Native.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
             }
             else if (_hookDown && msg == Native.WM_LBUTTONUP)
             {
@@ -816,6 +818,9 @@ public partial class DesktopWindow : Window
         if (!IsLoaded || _hwnd == IntPtr.Zero) return false;
         if (_resizeCard != null || _draggingCard || _itemDrag.IsDragging || _marqueeOn || _hookDown) return false;
 
+        // 桌面右键菜单开着的时候不接管：这一下左键是去「把菜单关掉」的（吞掉的话菜单不会消失）
+        if (IsShellMenuOpen()) return false;
+
         IntPtr hit = Native.WindowFromPoint(new Native.POINT { X = px, Y = py });
         if (hit == IntPtr.Zero) return false;
         if (Native.GetAncestor(hit, Native.GA_ROOT) == _hwnd) return false;   // 卡片 / 菜单 / 提示条：交给窗口自己处理
@@ -834,6 +839,22 @@ public partial class DesktopWindow : Window
         foreach (var r in _iconRects)
             if (px >= r.Left && px < r.Right && py >= r.Top && py < r.Bottom) return false;
         return true;
+    }
+
+    /// <summary>
+    /// 是否有弹出菜单开着：Win11 的桌面 / 文件右键菜单宿主类是 XamlExplorerHostIslandWindow_*，
+    /// 经典 Win32 菜单是 #32768。菜单开着时左键点空白处要先让菜单自己收到、把自己关掉。
+    /// </summary>
+    static bool IsShellMenuOpen()
+    {
+        IntPtr fg = Native.GetForegroundWindow();
+        if (fg != IntPtr.Zero)
+        {
+            string c = Native.ClassName(fg);
+            if (c == "#32768" || c.StartsWith("XamlExplorerHostIslandWindow", StringComparison.Ordinal)) return true;
+        }
+        IntPtr classic = Native.FindWindow("#32768", null);
+        return classic != IntPtr.Zero && Native.IsWindowVisible(classic);
     }
 
     void RefreshIconRectsIfStale()
