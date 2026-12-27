@@ -8,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace LiuliIsle;
@@ -55,6 +56,7 @@ public partial class DesktopWindow : Window
 
     // 从系统桌面把图标拖到卡片上
     GroupCardControl? _dropHover;
+    readonly List<FrameworkElement> _snapGuideElements = new();
 
     public DesktopWindow()
     {
@@ -187,6 +189,7 @@ public partial class DesktopWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        ClearSnapGuides();
         UnhookDesktopMouse();
         _marqueeTimer?.Stop();
         _iconRectsTimer?.Stop();
@@ -263,12 +266,14 @@ public partial class DesktopWindow : Window
     const double DefaultCardWidth = 236;
     const double MinCardWidth = 168;
     const double MinCardHeight = 130;
+    const double MinTimeCardWidth = 220;
+    const double MinTimeCardHeight = 138;
 
     GroupCardControl NewStyledCard(LiuliGroup group)
     {
         var card = new GroupCardControl(group)
         {
-            Width = group.DeskW is double w && w >= MinCardWidth ? w : DefaultCardWidth,
+            Width = group.DeskW is double w && w >= MinCardWidth ? w : DefaultWidthFor(group),
         };
         if (group.DeskH is double h && h >= MinCardHeight)
         {
@@ -278,6 +283,8 @@ public partial class DesktopWindow : Window
         card.ApplyAppearance(AppState.Data.Settings, _clear, _blur);
         return card;
     }
+
+    static double DefaultWidthFor(LiuliGroup group) => group.CardType != "group" ? 292 : DefaultCardWidth;
 
     const double DefaultTop = 36;
     const double DefaultRight = 44;
@@ -295,15 +302,19 @@ public partial class DesktopWindow : Window
 
         // 默认槽位（没保存过位置的卡片）：屏幕右侧从上往下排，一列放不下就换到左边一列。
         // 高度按卡片实际高度累加，卡片调高/调宽后也不会互相重叠。
-        double slotX = Math.Max(8, w - DefaultRight - DefaultCardWidth);
+        double slotRight = w - DefaultRight;
         // 「＋ 新建分组」按钮默认钉在右上角，分组卡的默认槽位从它下面开始排，免得叠在一起
         double slotTop = settings.PlusCard ? PlusDefaultTop + PlusIconSize + 16 : DefaultTop;
         double slotBottom = h - 16;
-        Point TakeSlot(double cardH)
+        Point TakeSlot(double cardW, double cardH)
         {
-            if (slotTop > DefaultTop && slotTop + cardH > slotBottom) { slotTop = DefaultTop; slotX = Math.Max(8, slotX - DefaultCardWidth - DefaultGap); }
-            var p = new Point(slotX, slotTop);
-            slotTop += cardH + DefaultGap;
+            if (slotTop > DefaultTop && slotTop + cardH > slotBottom)
+            {
+                slotTop = DefaultTop;
+                slotRight -= DefaultCardWidth + DefaultGap;
+            }
+            var p = new Point(Math.Max(8, slotRight - cardW), slotTop);
+            slotTop += Math.Ceiling(cardH) + DefaultGap;
             return p;
         }
 
@@ -317,7 +328,7 @@ public partial class DesktopWindow : Window
             if (group.DeskX is double gx && group.DeskY is double gy)
                 pos = new Point(Math.Clamp(gx, 8, Math.Max(8, w - card.Width - 8)), Math.Clamp(gy, 8, Math.Max(8, h - ch - 4)));
             else
-                pos = TakeSlot(ch);
+                pos = TakeSlot(card.Width, ch);
             Canvas.SetLeft(card, pos.X);
             Canvas.SetTop(card, pos.Y);
         }
@@ -325,7 +336,7 @@ public partial class DesktopWindow : Window
         if (settings.PlusCard)
         {
             var plus = BuildPlusCard();
-            // 整张卡都能按住拖动；先挂拖拽再挂点击：真拖动了的话松开那一下会被吃掉，不会误触发「新建分组」
+            // 整张卡都能按住拖动；先挂拖拽再挂点击：真拖动了的话松开那一下会被吃掉，不会误触发菜单
             AttachDragCore(plus, plus, null);
             plus.MouseLeftButtonUp += (_, e) => { if (!e.Handled) CreateGroup(); };
             CardsCanvas.Children.Add(plus);
@@ -517,18 +528,29 @@ public partial class DesktopWindow : Window
         double dx = p.X - _resizeStart.X, dy = p.Y - _resizeStart.Y;
         double screenW = ActualWidth > 10 ? ActualWidth : _rsLeft + _rsW;
         double screenH = ActualHeight > 10 ? ActualHeight : _rsTop + _rsH;
-        var r = ComputeResize(_resizeEdges, _rsLeft, _rsTop, _rsW, _rsH, dx, dy, screenW, screenH);
+        double minW = card.IsWidgetCard ? MinTimeCardWidth : MinCardWidth;
+        double minH = card.IsWidgetCard ? MinTimeCardHeight : MinCardHeight;
+        var r = ComputeResize(_resizeEdges, _rsLeft, _rsTop, _rsW, _rsH, dx, dy, screenW, screenH, minW, minH);
+
+        List<CardSnapGuide> guides = new();
+        if (SnapGuidesActive)
+        {
+            (r, guides) = CardAlignmentSnap.SnapResize(_resizeEdges, r, minW, minH,
+                CollectSnapTargetRects(card), screenW, screenH);
+        }
 
         Canvas.SetLeft(card, r.Left);
         Canvas.SetTop(card, r.Top);
         card.Width = r.Width;
         card.Height = r.Height;
+        RenderSnapGuides(guides);
         e.Handled = true;
     }
 
     /// <summary>按拖动的边计算新矩形：最小 168×130，左/上不出屏，右/下不出屏。</summary>
     internal static Rect ComputeResize(int edges, double left, double top, double w, double h,
-        double dx, double dy, double screenW, double screenH)
+        double dx, double dy, double screenW, double screenH,
+        double minW = MinCardWidth, double minH = MinCardHeight)
     {
         double l = left, t = top;
         if ((edges & 1) != 0) { l = left + dx; w = w - dx; }        // 拖左边
@@ -537,18 +559,18 @@ public partial class DesktopWindow : Window
         if ((edges & 8) != 0) h = h + dy;                            // 拖下边
 
         // 最小尺寸：拖左/上边时固定对边，只把左边/上边顶回去
-        if (w < MinCardWidth) { if ((edges & 1) != 0) l -= MinCardWidth - w; w = MinCardWidth; }
-        if (h < MinCardHeight) { if ((edges & 4) != 0) t -= MinCardHeight - h; h = MinCardHeight; }
+        if (w < minW) { if ((edges & 1) != 0) l -= minW - w; w = minW; }
+        if (h < minH) { if ((edges & 4) != 0) t -= minH - h; h = minH; }
 
         // 左/上边界：固定对边往回缩
         if (l < 0) { if ((edges & 1) != 0) w += l; l = 0; }
         if (t < 0) { if ((edges & 4) != 0) h += t; t = 0; }
-        if (w < MinCardWidth) w = MinCardWidth;
-        if (h < MinCardHeight) h = MinCardHeight;
+        if (w < minW) w = minW;
+        if (h < minH) h = minH;
 
         // 右/下边界
-        if (l + w > screenW) w = Math.Max(MinCardWidth, screenW - l);
-        if (t + h > screenH) h = Math.Max(MinCardHeight, screenH - t);
+        if (l + w > screenW) w = Math.Max(minW, screenW - l);
+        if (t + h > screenH) h = Math.Max(minH, screenH - t);
 
         return new Rect(l, t, w, h);
     }
@@ -557,6 +579,7 @@ public partial class DesktopWindow : Window
     {
         var card = _resizeCard;
         if (card == null) return;
+        ClearSnapGuides();
         _resizeCard = null;
         if (card.IsMouseCaptured) card.ReleaseMouseCapture();
         Mouse.OverrideCursor = null;
@@ -568,7 +591,7 @@ public partial class DesktopWindow : Window
             // 取消：恢复原尺寸和位置
             Canvas.SetLeft(card, _rsLeft);
             Canvas.SetTop(card, _rsTop);
-            card.Width = group.DeskW is double pw && pw >= MinCardWidth ? pw : DefaultCardWidth;
+            card.Width = group.DeskW is double pw && pw >= MinCardWidth ? pw : DefaultWidthFor(group);
             if (group.DeskH is double ph && ph >= MinCardHeight) card.Height = ph; else card.Height = double.NaN;
             return;
         }
@@ -577,7 +600,7 @@ public partial class DesktopWindow : Window
         bool changed = Math.Abs(card.Width - _rsW) > 1.5 || Math.Abs(card.Height - _rsH) > 1.5;
         if (!changed)
         {
-            card.Width = group.DeskW is double ow && ow >= MinCardWidth ? ow : DefaultCardWidth;
+            card.Width = group.DeskW is double ow && ow >= MinCardWidth ? ow : DefaultWidthFor(group);
             if (group.DeskH is double oh && oh >= MinCardHeight) card.Height = oh; else card.Height = double.NaN;
         }
         else
@@ -656,11 +679,25 @@ public partial class DesktopWindow : Window
             double sh = ActualHeight > 10 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
             double dx = p.X - _dragStart.X, dy = p.Y - _dragStart.Y;
             ClampDragDelta(sw, sh, ref dx, ref dy);
+            if (SnapGuidesActive)
+            {
+                var proposed = DragBoundsAt(dx, dy);
+                var (sdx, sdy) = CardAlignmentSnap.DragOffset(proposed,
+                    CollectSnapTargetRects(), sw, sh);
+                dx += sdx;
+                dy += sdy;
+                ClampDragDelta(sw, sh, ref dx, ref dy);
+            }
             foreach (var it in _dragSet)
             {
                 Canvas.SetLeft(it.el, it.x + dx);
                 Canvas.SetTop(it.el, it.y + dy);
             }
+            if (SnapGuidesActive)
+                RenderSnapGuides(CardAlignmentSnap.DragGuides(DragBoundsAt(dx, dy),
+                    CollectSnapTargetRects(), sw, sh));
+            else
+                ClearSnapGuides();
             e.Handled = true;
         };
         surface.MouseLeftButtonUp += (_, e) =>
@@ -700,6 +737,7 @@ public partial class DesktopWindow : Window
     {
         var card = _dragCard;
         if (card == null) return;
+        ClearSnapGuides();
         bool wasDragging = _draggingCard;
         _dragCard = null;
         _draggingCard = false;
@@ -750,6 +788,97 @@ public partial class DesktopWindow : Window
             }
         }
         _dragSet.Clear();
+    }
+
+    // ---------------- 智能对齐参考线 ----------------
+
+    bool SnapGuidesActive
+        => AppState.Data.Settings.CardSnapGuides && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+
+    Rect DragBoundsAt(double dx, double dy)
+    {
+        double left = double.MaxValue, top = double.MaxValue;
+        double right = double.MinValue, bottom = double.MinValue;
+        foreach (var it in _dragSet)
+        {
+            double x = it.x + dx, y = it.y + dy;
+            double w = it.el.ActualWidth, h = it.el.ActualHeight;
+            left = Math.Min(left, x);
+            top = Math.Min(top, y);
+            right = Math.Max(right, x + w);
+            bottom = Math.Max(bottom, y + h);
+        }
+        return new Rect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+    }
+
+    List<Rect> CollectSnapTargetRects(FrameworkElement? resizeCard = null)
+    {
+        var rects = new List<Rect>();
+        foreach (var el in CardsCanvas.Children.OfType<FrameworkElement>())
+        {
+            if (resizeCard != null && ReferenceEquals(el, resizeCard)) continue;
+            if (_dragSet.Any(d => ReferenceEquals(d.el, el))) continue;
+            if (el.ActualWidth < 2 || el.ActualHeight < 2) continue;
+            rects.Add(new Rect(LeftOf(el), TopOf(el), el.ActualWidth, el.ActualHeight));
+        }
+        return rects;
+    }
+
+    static readonly Brush SnapHaloBrush = FrozenSnapBrush(0xB8, 0x08, 0x18, 0x2A);
+    static readonly Brush SnapLineBrush = FrozenSnapBrush(0xFF, 0x45, 0xA3, 0xFF);
+
+    static Brush FrozenSnapBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    void RenderSnapGuides(IEnumerable<CardSnapGuide> guides)
+    {
+        ClearSnapGuides();
+        foreach (var g in guides)
+        {
+            _snapGuideElements.Add(AddGuideLine(g, SnapHaloBrush, 4, 0, isHalo: true));
+            _snapGuideElements.Add(AddGuideLine(g, SnapLineBrush, 1.4, 1, isHalo: false));
+        }
+    }
+
+    Line AddGuideLine(CardSnapGuide guide, Brush brush, double thickness, double zOffset, bool isHalo)
+    {
+        var line = new Line
+        {
+            Stroke = brush,
+            StrokeThickness = thickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            SnapsToDevicePixels = true,
+            IsHitTestVisible = false,
+        };
+        if (!isHalo && guide.IsCenter)
+            line.StrokeDashArray = new DoubleCollection { 4, 4 };
+
+        if (guide.Vertical)
+        {
+            line.X1 = line.X2 = Math.Round(guide.Position, 1);
+            line.Y1 = guide.Start;
+            line.Y2 = guide.End;
+        }
+        else
+        {
+            line.Y1 = line.Y2 = Math.Round(guide.Position, 1);
+            line.X1 = guide.Start;
+            line.X2 = guide.End;
+        }
+        Panel.SetZIndex(line, 700 + (int)zOffset);
+        Overlay.Children.Add(line);
+        return line;
+    }
+
+    void ClearSnapGuides()
+    {
+        foreach (var el in _snapGuideElements) Overlay.Children.Remove(el);
+        _snapGuideElements.Clear();
     }
 
     // ---------------- 桌面左键框选分组卡 ----------------
@@ -949,7 +1078,7 @@ public partial class DesktopWindow : Window
         if (!commit) return;                       // Esc：撤销这次框选，保留原来的选区
         if (!_marqueeMoved) ClearCardSelection();  // 只是点了一下桌面空白处：取消卡片的选中
         else if (_selCards.Count >= 2)
-            Toasts.Show(ToastLayer, $"已选中 {_selCards.Count} 个分组 · 按住任意一张卡片的标题栏拖动，即可整组移动");
+            Toasts.Show(ToastLayer, $"已选中 {_selCards.Count} 张卡片 · 按住任意一张选中卡片拖动，即可整组移动");
         _marqueeMoved = false;
     }
 
@@ -975,7 +1104,42 @@ public partial class DesktopWindow : Window
     List<GlassMenuItem> CardMenuItems(GroupCardControl card)
     {
         var group = card.Group;
-        int idx = AppState.Data.Groups.IndexOf(group);
+        var peers = AppState.Data.Groups
+            .Where(g => (g.CardType == "group") == (group.CardType == "group")).ToList();
+        int idx = peers.IndexOf(group);
+        if (card.IsTimeCard)
+        {
+            return new List<GlassMenuItem>
+            {
+                GlassMenuItem.Head("时间显示"),
+                new() { Label = (group.ClockUse24Hour ? "✓ " : "") + "24 小时制", Action = () => ToggleClock24Hour(group) },
+                new() { Label = (group.ClockShowSeconds ? "✓ " : "") + "显示秒数", Action = () => ToggleClockSeconds(group) },
+                GlassMenuItem.Sep(),
+                new() { Label = "恢复默认大小", Disabled = group.DeskW == null && group.DeskH == null, Action = () => ResetCardSize(group) },
+                new() { Label = "上移", Disabled = idx <= 0, Action = () => MoveGroup(group, -1) },
+                new() { Label = "下移", Disabled = idx < 0 || idx >= peers.Count - 1, Action = () => MoveGroup(group, 1) },
+                GlassMenuItem.Sep(),
+                new() { Label = "删除时间卡片", Danger = true, Action = () => DeleteGroup(group) },
+            };
+        }
+        if (card.IsCalendarCard)
+        {
+            return new List<GlassMenuItem>
+            {
+                GlassMenuItem.Head("日历浏览"),
+                new() { Label = "上一月", Action = () => ChangeCalendarMonth(group, -1) },
+                new() { Label = "回到本月", Disabled = CalendarCardState.IsCurrentMonth(group), Action = () => ResetCalendarMonth(group) },
+                new() { Label = "下一月", Action = () => ChangeCalendarMonth(group, 1) },
+                GlassMenuItem.Sep(),
+                new() { Label = (group.CalendarShowAdjacentDays ? "✓ " : "") + "显示相邻月份日期", Action = () => ToggleCalendarAdjacentDays(group) },
+                GlassMenuItem.Sep(),
+                new() { Label = "恢复默认大小", Disabled = group.DeskW == null && group.DeskH == null, Action = () => ResetCardSize(group) },
+                new() { Label = "上移", Disabled = idx <= 0, Action = () => MoveGroup(group, -1) },
+                new() { Label = "下移", Disabled = idx < 0 || idx >= peers.Count - 1, Action = () => MoveGroup(group, 1) },
+                GlassMenuItem.Sep(),
+                new() { Label = "删除日历卡片", Danger = true, Action = () => DeleteGroup(group) },
+            };
+        }
         return new List<GlassMenuItem>
         {
             new() { Label = "重命名", Action = card.BeginRename },
@@ -983,10 +1147,51 @@ public partial class DesktopWindow : Window
             new() { Label = "恢复默认大小", Disabled = group.DeskW == null && group.DeskH == null, Action = () => ResetCardSize(group) },
             GlassMenuItem.Sep(),
             new() { Label = "上移", Disabled = idx <= 0, Action = () => MoveGroup(group, -1) },
-            new() { Label = "下移", Disabled = idx < 0 || idx >= AppState.Data.Groups.Count - 1, Action = () => MoveGroup(group, 1) },
+            new() { Label = "下移", Disabled = idx < 0 || idx >= peers.Count - 1, Action = () => MoveGroup(group, 1) },
             GlassMenuItem.Sep(),
             new() { Label = "删除分组", Danger = true, Action = () => DeleteGroup(group) },
         };
+    }
+
+    void ToggleClock24Hour(LiuliGroup group)
+    {
+        AppState.Data.Settings.ClockUse24Hour = !group.ClockUse24Hour;
+        foreach (var clock in AppState.Data.Groups.Where(g => g.CardType == "clock"))
+            clock.ClockUse24Hour = AppState.Data.Settings.ClockUse24Hour;
+        AppState.NotifyGroups(this);
+        RenderCards();
+    }
+
+    void ToggleClockSeconds(LiuliGroup group)
+    {
+        AppState.Data.Settings.ClockShowSeconds = !group.ClockShowSeconds;
+        foreach (var clock in AppState.Data.Groups.Where(g => g.CardType == "clock"))
+            clock.ClockShowSeconds = AppState.Data.Settings.ClockShowSeconds;
+        AppState.NotifyGroups(this);
+        RenderCards();
+    }
+
+    void ChangeCalendarMonth(LiuliGroup group, int delta)
+    {
+        CalendarCardState.ShiftMonth(group, delta);
+        AppState.NotifyGroups(this);
+        RenderCards();
+    }
+
+    void ResetCalendarMonth(LiuliGroup group)
+    {
+        CalendarCardState.ResetMonth(group);
+        AppState.NotifyGroups(this);
+        RenderCards();
+    }
+
+    void ToggleCalendarAdjacentDays(LiuliGroup group)
+    {
+        AppState.Data.Settings.CalendarShowAdjacentDays = !group.CalendarShowAdjacentDays;
+        foreach (var cal in AppState.Data.Groups.Where(g => g.CardType == "calendar"))
+            cal.CalendarShowAdjacentDays = AppState.Data.Settings.CalendarShowAdjacentDays;
+        AppState.NotifyGroups(this);
+        RenderCards();
     }
 
     /// <summary>清掉拖边框调整过的尺寸，回到默认宽度 + 高度自适应。</summary>
@@ -1006,11 +1211,18 @@ public partial class DesktopWindow : Window
 
     void MoveGroup(LiuliGroup group, int direction)
     {
-        var list = AppState.Data.Groups;
-        int i = list.IndexOf(group);
-        int j = i + direction;
-        if (i < 0 || j < 0 || j >= list.Count) return;
-        list.Move(i, j);
+        bool isGroup = group.CardType == "group";
+        var all = AppState.Data.Groups.ToList();
+        var slots = new List<int>();
+        for (int i = 0; i < all.Count; i++)
+            if ((all[i].CardType == "group") == isGroup) slots.Add(i);
+        var peers = slots.Select(i => all[i]).ToList();
+        int idx = peers.IndexOf(group), j = idx + direction;
+        if (idx < 0 || j < 0 || j >= peers.Count) return;
+        (peers[idx], peers[j]) = (peers[j], peers[idx]);
+        for (int k = 0; k < slots.Count; k++) all[slots[k]] = peers[k];
+        AppState.Data.Groups.Clear();
+        foreach (var item in all) AppState.Data.Groups.Add(item);
         RenderCards();
         AppState.NotifyGroups(this);
     }
@@ -1025,7 +1237,8 @@ public partial class DesktopWindow : Window
         RenderCards();
         AppState.NotifyGroups(this);
 
-        Toasts.Show(ToastLayer, $"已删除分组「{group.Name}」", "撤销", () =>
+        string kind = group.CardType == "group" ? "分组" : CalendarCardState.TypeDisplayName(group.CardType);
+        Toasts.Show(ToastLayer, $"已删除{kind}「{group.Name}」", "撤销", () =>
         {
             list.Insert(Math.Min(index, list.Count), group);
             RenderCards();
@@ -1068,7 +1281,7 @@ public partial class DesktopWindow : Window
     /// <summary>把（选中的）一批项目移到另一个分组；to 为 null 表示移出分组（回到桌面）。</summary>
     void MoveItemsToGroup(IReadOnlyList<LiuliItem> items, LiuliGroup from, LiuliGroup? to)
     {
-        if (to == from || items.Count == 0) return;
+        if (to == from || (to != null && to.CardType != "group") || items.Count == 0) return;
         int n = 0;
         foreach (var item in items)
         {
@@ -1217,6 +1430,7 @@ public partial class DesktopWindow : Window
         for (int i = children.Count - 1; i >= 0; i--)
         {
             if (children[i] is not GroupCardControl card) continue;
+            if (card.IsWidgetCard) continue;
             if (card.ActualWidth < 2 || card.ActualHeight < 2) continue;
             var topLeft = card.TranslatePoint(new Point(0, 0), CardsCanvas);
             if (new Rect(topLeft, new Size(card.ActualWidth, card.ActualHeight)).Contains(p)) return card;

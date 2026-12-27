@@ -192,21 +192,24 @@ public partial class GlassCard : UserControl
         return Math.Clamp(Math.Max(_radius, bySize), 4, 48);
     }
 
+    /// <summary>当前实际生效的圆角（含尺寸自适应），供内容安全边距和选中框保持一致。</summary>
+    internal double CurrentRadius => EffectiveRadius();
+
     void ApplyRadius()
     {
         // 边缘进光的三层描边是按大卡片调的：小按钮（比如桌面的「＋ 新建分组」）要按比例收窄，
         // 否则三层光会糊满整块，看起来就是一团白雾。
         double k = Math.Clamp(Math.Min(ActualWidth, ActualHeight) / 160, 0.22, 1);
-        RimGlow1.BorderThickness = new Thickness(5 * k);
-        RimGlow2.BorderThickness = new Thickness(13 * k);
-        RimGlow3.BorderThickness = new Thickness(26 * k);
+        RimGlow1.BorderThickness = new Thickness(3 * k);
+        RimGlow2.BorderThickness = new Thickness(7 * k);
+        RimGlow3.BorderThickness = new Thickness(12 * k);
 
         CornerRadius rc = new(EffectiveRadius());
         ShadowBorder.CornerRadius = rc;
         ShineLayer.CornerRadius = rc;
         ShadeLayer.CornerRadius = rc;
         GlowLayer.CornerRadius = rc;
-        InnerEdgeLayer.CornerRadius = new CornerRadius(Math.Max(2, rc.TopLeft - 2.5));
+        InnerEdgeLayer.CornerRadius = new CornerRadius(Math.Max(2, rc.TopLeft - 2));
         SpecularLayer.CornerRadius = rc;
         BaseTintLayer.CornerRadius = rc;
         RimGlow1.CornerRadius = rc;

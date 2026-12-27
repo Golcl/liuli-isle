@@ -221,7 +221,7 @@ public sealed class ItemDragHelper
 
         GroupCardControl? hover = null;
         Point local = default;
-        foreach (var card in _cards())
+        foreach (var card in _cards().Where(c => !c.IsWidgetCard))
         {
             var topLeft = card.TranslatePoint(new Point(0, 0), _overlay);
             var rect = new Rect(topLeft, new Size(card.ActualWidth, card.ActualHeight));

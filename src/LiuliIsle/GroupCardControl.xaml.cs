@@ -9,6 +9,9 @@ namespace LiuliIsle;
 public partial class GroupCardControl : UserControl
 {
     public LiuliGroup Group { get; }
+    public bool IsTimeCard => Group.CardType == "clock";
+    public bool IsCalendarCard => Group.CardType == "calendar";
+    public bool IsWidgetCard => Group.CardType != "group";
 
     readonly WrapPanel _iconWrap = new();
     readonly Canvas _iconCanvas = new() { IsHitTestVisible = false };
@@ -22,10 +25,11 @@ public partial class GroupCardControl : UserControl
     readonly TextBox _renameBox = new();
     readonly TextBlock _countText = new();
     readonly Button _moreButton = new();
+    Border? _renameOverlay;
+    Grid? _contentRoot;
     Border? _dropHighlight;
     Border? _caret;
     Border? _hint;          // 空分组的「把应用或文件拖到这里」占位框（铺满图标区，随卡片尺寸变化）
-    double _cardRadius = 18;   // 卡片圆角（跟 GlassCard 一致，用于选中高亮环的圆角）
 
     // 鼠标框选
     Border? _band;
@@ -65,15 +69,20 @@ public partial class GroupCardControl : UserControl
     /// <summary>在本卡片里开始“改选区”的手势（框选 / 点选）时触发，宿主可借此清掉其它卡片的选中。</summary>
     public event Action<GroupCardControl>? SelectionGestureStarted;
 
-    public FrameworkElement DragSurface => _footer;
+    public FrameworkElement DragSurface => IsWidgetCard ? _iconArea : _footer;
 
     public GroupCardControl(LiuliGroup group)
     {
         Group = group;
         InitializeComponent();
+        if (IsWidgetCard) Width = 292;
         BuildLayout();
 
-        SizeChanged += (_, _) => UpdateSelRingRadius();
+        SizeChanged += (_, _) =>
+        {
+            UpdateSelRingRadius();
+            UpdateContentMargin();
+        };
         _moreButton.Click += (_, _) => MenuRequested?.Invoke(Group, _moreButton);
         _renameBox.KeyDown += OnRenameKey;
         _renameBox.LostFocus += (_, _) => CommitRename(true);
@@ -84,22 +93,43 @@ public partial class GroupCardControl : UserControl
     {
         // 四周留白比图标之间的间隔明显更大（左右 20、上 18、下 12），图标不会贴着卡片边
         // 标题栏放在顶部：第 0 行 = 标题栏(Auto)，第 1 行 = 图标区(Star)
-        var root = new Grid { Margin = new Thickness(20, 12, 20, 16) };
+        var root = new Grid
+        {
+            Margin = IsWidgetCard ? new Thickness(22, 15, 22, 14) : new Thickness(20, 12, 20, 16),
+        };
+        _contentRoot = root;
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        _iconWrap.Margin = new Thickness(0, 10, 0, 0);   // 标题栏在上，间距挪到图标区上方
-        _iconWrap.HorizontalAlignment = HorizontalAlignment.Center;   // 图标网格水平居中：每行不满时左右留白对称
-        _iconArea.Background = Brushes.Transparent;      // 可命中：点空白处开始鼠标框选
-        _iconArea.Children.Add(_iconWrap);
-        _iconArea.Children.Add(_iconCanvas);
-        Grid.SetRow(_iconArea, 1);
+        _iconArea.Background = Brushes.Transparent;
+        if (IsTimeCard)
+        {
+            var timeContent = new TimeCardContent(Group);
+            _iconArea.Children.Add(timeContent);
+        }
+        else if (IsCalendarCard)
+        {
+            var calendarContent = new CalendarCardContent(Group);
+            _iconArea.Children.Add(calendarContent);
+        }
+        else
+        {
+            _iconWrap.Margin = new Thickness(0, 10, 0, 0);   // 标题栏在上，间距挪到图标区上方
+            _iconWrap.HorizontalAlignment = HorizontalAlignment.Center;   // 图标网格水平居中：每行不满时左右留白对称
+            _iconArea.Children.Add(_iconWrap);
+            _iconArea.Children.Add(_iconCanvas);
+        }
+        Grid.SetRow(_iconArea, IsWidgetCard ? 0 : 1);
+        Grid.SetRowSpan(_iconArea, IsWidgetCard ? 2 : 1);
         root.Children.Add(_iconArea);
 
-        _iconArea.MouseLeftButtonDown += OnAreaMouseDown;
-        _iconArea.MouseMove += OnAreaMouseMove;
-        _iconArea.MouseLeftButtonUp += OnAreaMouseUp;
-        _iconArea.LostMouseCapture += (_, _) => EndBand();
+        if (!IsWidgetCard)
+        {
+            _iconArea.MouseLeftButtonDown += OnAreaMouseDown;
+            _iconArea.MouseMove += OnAreaMouseMove;
+            _iconArea.MouseLeftButtonUp += OnAreaMouseUp;
+            _iconArea.LostMouseCapture += (_, _) => EndBand();
+        }
 
         _footer.Cursor = Cursors.SizeAll;
         _footer.Background = Brushes.Transparent;
@@ -115,13 +145,12 @@ public partial class GroupCardControl : UserControl
         _nameText.TextTrimming = TextTrimming.CharacterEllipsis;
         _footer.Children.Add(_nameText);
 
-        _renameBox.Visibility = Visibility.Collapsed;
         _renameBox.FontSize = 15;
         _renameBox.FontWeight = FontWeights.SemiBold;
         _renameBox.Background = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
         _renameBox.MaxLength = 12;
         _renameBox.Padding = new Thickness(6, 1, 6, 1);
-        _footer.Children.Add(_renameBox);
+        _renameBox.Visibility = Visibility.Collapsed;
 
         _countText.FontSize = 12.5;
         _countText.Effect = LabelShadow;
@@ -139,6 +168,23 @@ public partial class GroupCardControl : UserControl
         _footer.Children.Add(_moreButton);
 
         root.Children.Add(_footer);
+        if (IsWidgetCard)
+            _footer.Visibility = Visibility.Collapsed;
+
+        _renameOverlay = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x22, 0x26, 0x2E)),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(2),
+            Child = _renameBox,
+            Visibility = Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        Grid.SetRow(_renameOverlay, 0);
+        Grid.SetRowSpan(_renameOverlay, 2);
+        Panel.SetZIndex(_renameOverlay, 20);
+        root.Children.Add(_renameOverlay);
 
         _dropHighlight = new Border
         {
@@ -178,9 +224,25 @@ public partial class GroupCardControl : UserControl
     /// <summary>选中高亮环的圆角跟玻璃卡片的有效圆角保持一致。</summary>
     void UpdateSelRingRadius()
     {
-        double bySize = Math.Min(30, Math.Min(ActualWidth, ActualHeight) * 0.11);
-        double r = Math.Clamp(Math.Max(_cardRadius, bySize), 4, 48);
+        double r = Glass.CurrentRadius;
         CardSelRing.CornerRadius = new CornerRadius(r);
+    }
+
+    /// <summary>
+    /// 圆角随尺寸增大时，圆角对角弧点会向外移动；同步微调内边距，
+    /// 让标题 / 时间卡日期相对圆角弧线的位置保持一致。以 18px 圆角时的现有留白为基准。
+    /// </summary>
+    void UpdateContentMargin()
+    {
+        if (_contentRoot == null) return;
+        const double arcFactor = 0.2928932188134524; // 1 - √2 / 2
+        double delta = (Glass.CurrentRadius - 18.0) * arcFactor;
+        var margin = IsWidgetCard
+            ? new Thickness(Math.Max(16, 22 + delta), Math.Max(10, 15 + delta),
+                Math.Max(16, 22 + delta), Math.Max(10, 14 + delta))
+            : new Thickness(Math.Max(14, 20 + delta), Math.Max(8, 12 + delta),
+                Math.Max(14, 20 + delta), Math.Max(10, 16 + delta));
+        if (_contentRoot.Margin != margin) _contentRoot.Margin = margin;
     }
 
     // ---------------- 选区（Ctrl / Shift 点选、鼠标框选） ----------------
@@ -400,7 +462,7 @@ public partial class GroupCardControl : UserControl
     public void ApplyAppearance(LiuliSettings s, ImageSource? clear, ImageSource? blur)
     {
         Glass.ApplyAppearance(s, clear, blur);
-        _cardRadius = s.CardRadius;
+        UpdateContentMargin();
         if (_dropHighlight != null)
             _dropHighlight.CornerRadius = new CornerRadius(Math.Max(4, s.CardRadius - 3));
         UpdateSelRingRadius();
@@ -424,6 +486,7 @@ public partial class GroupCardControl : UserControl
     public void Render()
     {
         _nameText.Text = Group.Name;
+        if (IsWidgetCard) return;
         _countText.Text = $"{Group.Items.Count} 项";
         BuildIcons();
     }
@@ -559,6 +622,7 @@ public partial class GroupCardControl : UserControl
         _renameBox.Text = Group.Name;
         _nameText.Visibility = Visibility.Collapsed;
         _renameBox.Visibility = Visibility.Visible;
+        if (_renameOverlay != null) _renameOverlay.Visibility = Visibility.Visible;
         Dispatcher.BeginInvoke(() =>
         {
             _renameBox.Focus();
@@ -585,7 +649,8 @@ public partial class GroupCardControl : UserControl
         if (_renameBox.Visibility != Visibility.Visible) return;
         var value = _renameBox.Text.Trim();
         _renameBox.Visibility = Visibility.Collapsed;
-        _nameText.Visibility = Visibility.Visible;
+        if (_renameOverlay != null) _renameOverlay.Visibility = Visibility.Collapsed;
+        if (!IsWidgetCard) _nameText.Visibility = Visibility.Visible;
         if (ok && value.Length > 0 && value != Group.Name)
         {
             Group.Name = value;

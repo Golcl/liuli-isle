@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Automation;
 using System.Windows.Threading;
 
 namespace LiuliIsle;
@@ -39,6 +40,10 @@ public partial class SettingsWindow : Window
     TextBlock _cardOpacityV = null!, _cardBlurV = null!, _cardRadiusV = null!, _cardShadowV = null!;
     Grid _cardOpacityRow = null!, _cardBlurRow = null!;
     ToggleButton _swAuto = null!, _swPlus = null!, _swSingle = null!;
+    ToggleButton _swCardSnap = null!;
+    GroupCardControl? _clockPreviewCard;
+    GroupCardControl? _calendarPreviewCard;
+    DateTime? _calendarPreviewMonth;
     ToggleButton _swTaskbar = null!;
     Slider _taskbarBlurS = null!, _taskbarTintS = null!, _taskbarRadiusS = null!;
     TextBlock _taskbarBlurV = null!, _taskbarTintV = null!, _taskbarRadiusV = null!;
@@ -115,6 +120,7 @@ public partial class SettingsWindow : Window
             if (e.Key != Key.Escape) return;
             if (_menu.IsOpen) { _menu.Close(); e.Handled = true; }
             else if (_itemDrag.IsDragging) { _itemDrag.Cancel(); e.Handled = true; }
+            else if (_drag.IsDragging) { _drag.Cancel(); e.Handled = true; }
             else if (ClearAllSelections()) { e.Handled = true; }
         };
 
@@ -126,7 +132,7 @@ public partial class SettingsWindow : Window
         BuildGeneralPage();
 
         _navReady = true;
-        OnTabChanged(Math.Clamp(AppState.Data.Settings.ManagerTab, 0, 2));
+        OnTabChanged(Math.Clamp(AppState.Data.Settings.ManagerTab, 0, 3));
     }
 
 
@@ -140,12 +146,14 @@ public partial class SettingsWindow : Window
     void OnTabChanged(int index)
     {
         PageGroups.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageCards.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
         PageAppearance.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
         PageGeneral.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
 
         // 侧栏选中态跟着走（外部直接切页时也不会出现「页面是外观、高亮还在分组」）
         _uiLock = true;
         NavGroups.IsChecked = index == 0;
+        NavCards.IsChecked = index == 3;
         NavAppearance.IsChecked = index == 1;
         NavGeneral.IsChecked = index == 2;
         _uiLock = false;
@@ -157,7 +165,9 @@ public partial class SettingsWindow : Window
         }
     }
 
-    // ---------------- 分组页 ----------------
+    static bool IsGroupEntry(LiuliGroup g) => g.CardType == "group";
+
+    // ---------------- 分组页 + 独立卡片页 ----------------
 
     GroupCardControl NewStyledCard(LiuliGroup group)
     {
@@ -165,7 +175,6 @@ public partial class SettingsWindow : Window
         {
             Margin = new Thickness(0, 0, 16, 16),
         };
-        // 桌面卡片拖边框调过大小的话，这里也按保存的尺寸显示
         if (group.DeskW is double w && w >= 168) card.Width = w;
         if (group.DeskH is double h && h >= 130) card.Height = h;
         card.ApplyAppearance(AppState.Data.Settings, _clear, _blur);
@@ -174,12 +183,17 @@ public partial class SettingsWindow : Window
 
     void RenderManagerCards()
     {
+        RenderGroupEntries();
+        RenderWidgetEntries();
+    }
+
+    void RenderGroupEntries()
+    {
         _drag.Reset();
         ManagerCards.Children.Clear();
 
-        var groups = AppState.Data.Groups;
+        var groups = AppState.Data.Groups.Where(IsGroupEntry).ToList();
         var settings = AppState.Data.Settings;
-        // 「新建分组」卡也能拖到任意位置：PlusCardSlot 是它在所有卡片里的下标（-1 = 跟以前一样放最后）
         int plusSlot = settings.PlusCard
             ? Math.Clamp(settings.PlusCardSlot < 0 ? groups.Count : settings.PlusCardSlot, 0, groups.Count)
             : -1;
@@ -189,46 +203,221 @@ public partial class SettingsWindow : Window
             if (i == plusSlot) ManagerCards.Children.Add(BuildPlusCard());
             if (i == groups.Count) break;
 
-            var group = groups[i];
-            var card = NewStyledCard(group);
-            card.TilePressed += (item, tile, clicks, mini) =>
-                _itemDrag.OnTilePressed(card, item, tile, clicks, mini);
-            card.TileMenuRequested += (item, _) => ShowItemShellMenu(item);
-            card.MenuRequested += (_, target) => ShowCardMenu(card, target);
-            card.SelectionGestureStarted += OnCardSelectionGesture;
-            card.MouseRightButtonUp += (_, e) =>
-            {
-                _menu.Show(e.GetPosition(MenuLayer), CardMenuItems(card));
-                e.Handled = true;
-            };
+            var card = NewStyledCard(groups[i]);
+            AttachManagerCardEvents(card, withItems: true);
             ManagerCards.Children.Add(card);
             _drag.Attach(card);
         }
     }
 
-    /// <summary>拖拽时的浮动克隆：分组卡照原样再造一张；「新建分组」卡也造一个同样外观的（不挂点击事件）。</summary>
-    FrameworkElement CloneCard(FrameworkElement card)
-        => card is GroupCardControl gc ? NewStyledCard(gc.Group) : CreatePlusCardVisual();
+    void RenderWidgetEntries()
+    {
+        WidgetCards.Children.Clear();
+        var s = AppState.Data.Settings;
+        _clockPreviewCard = NewCatalogPreviewCard(new LiuliGroup
+        {
+            Name = "时间",
+            CardType = "clock",
+            ClockUse24Hour = s.ClockUse24Hour,
+            ClockShowSeconds = s.ClockShowSeconds,
+        });
 
-    /// <summary>拖拽结束：按新顺序写回分组顺序，并记下「新建分组」卡被拖到了第几位。</summary>
+        var activeCalendar = AppState.Data.Groups.FirstOrDefault(g => g.CardType == "calendar");
+        if (activeCalendar != null)
+            _calendarPreviewMonth = CalendarCardState.MonthOf(activeCalendar) == CalendarCardState.CurrentMonth()
+                ? null : CalendarCardState.MonthOf(activeCalendar);
+        var calendarPreviewMonth = activeCalendar != null
+            ? (activeCalendar.CalendarYear is int y && activeCalendar.CalendarMonth is int m ? new DateTime(y, m, 1) : (DateTime?)null)
+            : _calendarPreviewMonth;
+        _calendarPreviewCard = NewCatalogPreviewCard(new LiuliGroup
+        {
+            Name = "日历",
+            CardType = "calendar",
+            CalendarYear = calendarPreviewMonth?.Year,
+            CalendarMonth = calendarPreviewMonth?.Month,
+            CalendarShowAdjacentDays = activeCalendar?.CalendarShowAdjacentDays ?? s.CalendarShowAdjacentDays,
+        });
+
+        WidgetCards.Children.Add(BuildCardOptionTile("clock", _clockPreviewCard));
+        WidgetCards.Children.Add(BuildCardOptionTile("calendar", _calendarPreviewCard));
+    }
+
+    GroupCardControl NewCatalogPreviewCard(LiuliGroup model)
+    {
+        var card = new GroupCardControl(model)
+        {
+            Width = 282,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            IsHitTestVisible = false,
+        };
+        card.ApplyAppearance(AppState.Data.Settings, _clear, _blur);
+        return card;
+    }
+
+    static bool IsCardTypeEnabled(string cardType) => AppState.Data.Groups.Any(g => g.CardType == cardType);
+
+    /// <summary>卡片目录中的单个功能卡选项：整卡或开关切换桌面显示，右键预览调整设置。</summary>
+    FrameworkElement BuildCardOptionTile(string cardType, GroupCardControl preview)
+    {
+        bool isClock = cardType == "clock";
+        string title = CalendarCardState.TypeDisplayName(cardType);
+        bool enabled = IsCardTypeEnabled(cardType);
+        var tile = new Border
+        {
+            Width = 316,
+            Margin = new Thickness(0, 0, 14, 16),
+            Padding = new Thickness(14),
+            CornerRadius = new CornerRadius(20),
+            BorderThickness = new Thickness(1.4),
+            VerticalAlignment = VerticalAlignment.Top,
+            Cursor = Cursors.Hand,
+            Focusable = true,
+        };
+        AutomationProperties.SetName(tile, title);
+        AutomationProperties.SetAutomationId(tile, isClock ? "TimeCardOption" : "CalendarCardOption");
+
+        void UpdateChrome(bool hover)
+        {
+            tile.BorderBrush = new SolidColorBrush(enabled
+                ? Color.FromRgb(0x0A, 0x84, 0xFF)
+                : Color.FromArgb(hover ? (byte)0x55 : (byte)0x2E, 0xFF, 0xFF, 0xFF));
+            tile.Background = new SolidColorBrush(enabled
+                ? Color.FromArgb(hover ? (byte)0x2E : (byte)0x22, 0x0A, 0x84, 0xFF)
+                : Color.FromArgb(hover ? (byte)0x68 : (byte)0x50, 0x1E, 0x1E, 0x26));
+            tile.Effect = enabled
+                ? new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    Color = Color.FromRgb(0x0A, 0x84, 0xFF), BlurRadius = 22, ShadowDepth = 0, Opacity = 0.18,
+                }
+                : null;
+        }
+        UpdateChrome(false);
+
+        var content = new Grid();
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.Children.Add(preview);
+
+        var footer = new Grid { Margin = new Thickness(2, 15, 2, 0) };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var textStack = new StackPanel();
+        textStack.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 15.5,
+            FontWeight = FontWeights.SemiBold,
+        });
+        var statusRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 5, 0, 0),
+        };
+        statusRow.Children.Add(new Border
+        {
+            Width = 7,
+            Height = 7,
+            CornerRadius = new CornerRadius(3.5),
+            Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(enabled ? Color.FromRgb(0x30, 0xD1, 0x58) : Color.FromArgb(0x66, 0xEB, 0xEB, 0xF5)),
+        });
+        statusRow.Children.Add(new TextBlock
+        {
+            Text = enabled ? "已显示在桌面" : "未显示在桌面",
+            FontSize = 12,
+            Style = (Style)FindResource("Label2Text"),
+        });
+        textStack.Children.Add(statusRow);
+        footer.Children.Add(textStack);
+
+        var sw = MakeSwitch(enabled, on => SetCardTypeSelected(cardType, on));
+        sw.Margin = new Thickness(14, 0, 0, 0);
+        sw.Click += (_, e) => e.Handled = true;
+        AutomationProperties.SetName(sw, title + "开关");
+        AutomationProperties.SetAutomationId(sw, isClock ? "TimeCardToggle" : "CalendarCardToggle");
+        Grid.SetColumn(sw, 1);
+        footer.Children.Add(sw);
+
+        Grid.SetRow(footer, 1);
+        content.Children.Add(footer);
+        tile.Child = content;
+
+        tile.MouseLeftButtonUp += (_, e) =>
+        {
+            if (e.Handled) return;
+            SetCardTypeSelected(cardType, !IsCardTypeEnabled(cardType));
+            e.Handled = true;
+        };
+        tile.KeyDown += (_, e) =>
+        {
+            if (e.OriginalSource == tile && (e.Key == Key.Enter || e.Key == Key.Space))
+            {
+                SetCardTypeSelected(cardType, !IsCardTypeEnabled(cardType));
+                e.Handled = true;
+            }
+        };
+        tile.MouseEnter += (_, _) => UpdateChrome(true);
+        tile.MouseLeave += (_, _) => UpdateChrome(false);
+        tile.MouseRightButtonUp += (_, e) =>
+        {
+            var items = isClock ? TimeCardFormatMenuItems(preview.Group) : CalendarFormatMenuItems(preview.Group);
+            _menu.Show(e.GetPosition(MenuLayer), items);
+            e.Handled = true;
+        };
+        return tile;
+    }
+
+    void AttachManagerCardEvents(GroupCardControl card, bool withItems)
+    {
+        if (withItems)
+        {
+            card.TilePressed += (item, tile, clicks, mini) =>
+                _itemDrag.OnTilePressed(card, item, tile, clicks, mini);
+            card.TileMenuRequested += (item, _) => ShowItemShellMenu(item);
+        }
+        card.MenuRequested += (_, target) => ShowCardMenu(card, target);
+        card.SelectionGestureStarted += OnCardSelectionGesture;
+        card.MouseRightButtonUp += (_, e) =>
+        {
+            _menu.Show(e.GetPosition(MenuLayer), CardMenuItems(card));
+            e.Handled = true;
+        };
+    }
+
+    FrameworkElement CloneCard(FrameworkElement card)
+        => card is GroupCardControl gc ? NewStyledCard(gc.Group) : CreatePlusCardVisual("新建分组");
+
     void CommitCardOrder(IReadOnlyList<FrameworkElement> order)
     {
         var groups = new List<LiuliGroup>();
         int plusSlot = -1;
         foreach (var el in order)
         {
-            if (el is GroupCardControl c) groups.Add(c.Group);
+            if (el is GroupCardControl c && IsGroupEntry(c.Group)) groups.Add(c.Group);
             else if (el is GlassCard) plusSlot = groups.Count;
         }
         if (plusSlot >= 0) AppState.Data.Settings.PlusCardSlot = plusSlot;
-        AppState.ApplyGroupOrder(groups, this);
+        AppState.ApplyGroupOrder(BuildMergedOrder(groups, groupPage: true), this);
+    }
+
+    /// <summary>只重排当前页面对应类型的槽位，保留另一类型在总列表中的位置，绝不丢项。</summary>
+    List<LiuliGroup> BuildMergedOrder(IReadOnlyList<LiuliGroup> ordered, bool groupPage)
+    {
+        var result = AppState.Data.Groups.ToList();
+        var slots = new List<int>();
+        for (int i = 0; i < result.Count; i++)
+            if ((IsGroupEntry(result[i])) == groupPage) slots.Add(i);
+
+        if (slots.Count != ordered.Count) return result;
+        for (int i = 0; i < slots.Count; i++) result[slots[i]] = ordered[i];
+        return result;
     }
 
     FrameworkElement BuildPlusCard()
     {
-        var glass = CreatePlusCardVisual();
-        _glassCards.Add(glass);
-        // 先挂拖拽，再挂点击：拖完松手那一下会被拖拽吃掉（e.Handled），不会误触发「新建分组」
+        var glass = CreatePlusCardVisual("新建分组");
         _drag.Attach(glass, glass);
         glass.MouseLeftButtonUp += (_, e) =>
         {
@@ -237,12 +426,12 @@ public partial class SettingsWindow : Window
         return glass;
     }
 
-    GlassCard CreatePlusCardVisual()
+    GlassCard CreatePlusCardVisual(string label, double width = 224, double height = 196)
     {
         var glass = new GlassCard
         {
-            Width = 224,
-            Height = 196,
+            Width = width,
+            Height = height,
             Margin = new Thickness(0, 0, 16, 16),
             Cursor = Cursors.Hand,
         };
@@ -270,11 +459,11 @@ public partial class SettingsWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
             },
         };
-        var label = Ui.Text("新建分组", 13.5, secondary: true);
-        label.HorizontalAlignment = HorizontalAlignment.Center;
-        label.Margin = new Thickness(0, 10, 0, 0);
+        var text = Ui.Text(label, 13.5, secondary: true);
+        text.HorizontalAlignment = HorizontalAlignment.Center;
+        text.Margin = new Thickness(0, 10, 0, 0);
         stack.Children.Add(circle);
-        stack.Children.Add(label);
+        stack.Children.Add(text);
         glass.InnerContent = stack;
         return glass;
     }
@@ -290,20 +479,129 @@ public partial class SettingsWindow : Window
         card?.BeginRename();
     }
 
+    void SetCardTypeSelected(string cardType, bool enable)
+    {
+        if (enable == IsCardTypeEnabled(cardType))
+        {
+            RenderWidgetEntries();
+            return;
+        }
+
+        if (enable)
+        {
+            var s = AppState.Data.Settings;
+            var item = new LiuliGroup
+            {
+                Name = cardType == "clock" ? "时间" : "日历",
+                CardType = cardType,
+            };
+            if (cardType == "clock")
+            {
+                item.ClockUse24Hour = s.ClockUse24Hour;
+                item.ClockShowSeconds = s.ClockShowSeconds;
+            }
+            else if (cardType == "calendar")
+            {
+                item.CalendarYear = _calendarPreviewMonth?.Year;
+                item.CalendarMonth = _calendarPreviewMonth?.Month;
+                item.CalendarShowAdjacentDays = s.CalendarShowAdjacentDays;
+            }
+            AppState.Data.Groups.Add(item);
+        }
+        else
+        {
+            foreach (var existing in AppState.Data.Groups.Where(g => g.CardType == cardType).ToList())
+                AppState.Data.Groups.Remove(existing);
+        }
+
+        RenderWidgetEntries();
+        AppState.NotifyGroups(this);
+        string name = CalendarCardState.TypeDisplayName(cardType);
+        Toasts.Show(ToastLayer, enable ? $"已在桌面显示{name}" : $"已从桌面移除{name}");
+    }
+
+    void OnAddGroupClick(object sender, RoutedEventArgs e) => CreateGroup();
+
     List<GlassMenuItem> CardMenuItems(GroupCardControl card)
     {
         var g = card.Group;
-        int idx = AppState.Data.Groups.IndexOf(g);
+        var peers = AppState.Data.Groups.Where(IsGroupEntry).ToList();
+        int idx = peers.IndexOf(g);
         return new List<GlassMenuItem>
         {
             new() { Label = "重命名", Action = card.BeginRename },
             new() { Label = "添加项目…", Action = () => AddItemsViaDialog(g) },
             GlassMenuItem.Sep(),
             new() { Label = "上移", Disabled = idx <= 0, Action = () => MoveGroup(g, -1) },
-            new() { Label = "下移", Disabled = idx < 0 || idx >= AppState.Data.Groups.Count - 1, Action = () => MoveGroup(g, 1) },
+            new() { Label = "下移", Disabled = idx < 0 || idx >= peers.Count - 1, Action = () => MoveGroup(g, 1) },
             GlassMenuItem.Sep(),
             new() { Label = "删除分组", Danger = true, Action = () => DeleteGroup(g) },
         };
+    }
+
+    List<GlassMenuItem> TimeCardFormatMenuItems(LiuliGroup g) => new()
+    {
+        GlassMenuItem.Head("时间显示"),
+        new() { Label = (g.ClockUse24Hour ? "✓ " : "") + "24 小时制", Action = () => ToggleClock24Hour(g) },
+        new() { Label = (g.ClockShowSeconds ? "✓ " : "") + "显示秒数", Action = () => ToggleClockSeconds(g) },
+    };
+
+    void ToggleClock24Hour(LiuliGroup group)
+    {
+        ApplyClockPreferences(!group.ClockUse24Hour, group.ClockShowSeconds);
+    }
+
+    void ToggleClockSeconds(LiuliGroup group)
+    {
+        ApplyClockPreferences(group.ClockUse24Hour, !group.ClockShowSeconds);
+    }
+
+    void ApplyClockPreferences(bool use24Hour, bool showSeconds)
+    {
+        var s = AppState.Data.Settings;
+        s.ClockUse24Hour = use24Hour;
+        s.ClockShowSeconds = showSeconds;
+        foreach (var clock in AppState.Data.Groups.Where(g => g.CardType == "clock"))
+        {
+            clock.ClockUse24Hour = use24Hour;
+            clock.ClockShowSeconds = showSeconds;
+        }
+        RenderWidgetEntries();
+        AppState.NotifyGroups(this);
+    }
+
+    List<GlassMenuItem> CalendarFormatMenuItems(LiuliGroup g)
+    {
+        var browsing = CalendarCardState.MonthOf(g);
+        bool isCurrent = CalendarCardState.IsCurrentMonth(g);
+        return new List<GlassMenuItem>
+        {
+            GlassMenuItem.Head("日历浏览"),
+            new() { Label = "上一月", Action = () => ApplyCalendarBrowseMonth(browsing.AddMonths(-1)) },
+            new() { Label = "回到本月", Disabled = isCurrent, Action = () => ApplyCalendarBrowseMonth(null) },
+            new() { Label = "下一月", Action = () => ApplyCalendarBrowseMonth(browsing.AddMonths(1)) },
+            GlassMenuItem.Sep(),
+            new() { Label = (g.CalendarShowAdjacentDays ? "✓ " : "") + "显示相邻月份日期", Action = () => ApplyCalendarAdjacentPreference(!g.CalendarShowAdjacentDays) },
+        };
+    }
+
+    void ApplyCalendarBrowseMonth(DateTime? monthStart)
+    {
+        if (monthStart is { Year: < 1900 } or { Year: > 9999 }) return;
+        _calendarPreviewMonth = monthStart;
+        foreach (var cal in AppState.Data.Groups.Where(g => g.CardType == "calendar"))
+            CalendarCardState.SetMonth(cal, monthStart);
+        RenderWidgetEntries();
+        AppState.NotifyGroups(this);
+    }
+
+    void ApplyCalendarAdjacentPreference(bool showAdjacent)
+    {
+        AppState.Data.Settings.CalendarShowAdjacentDays = showAdjacent;
+        foreach (var cal in AppState.Data.Groups.Where(g => g.CardType == "calendar"))
+            cal.CalendarShowAdjacentDays = showAdjacent;
+        RenderWidgetEntries();
+        AppState.NotifyGroups(this);
     }
 
     void ShowCardMenu(GroupCardControl card, UIElement target)
@@ -314,20 +612,24 @@ public partial class SettingsWindow : Window
 
     void MoveGroup(LiuliGroup group, int direction)
     {
-        var list = AppState.Data.Groups;
-        int i = list.IndexOf(group);
-        int j = i + direction;
-        if (i < 0 || j < 0 || j >= list.Count) return;
+        var peers = AppState.Data.Groups.Where(IsGroupEntry).ToList();
+        int idx = peers.IndexOf(group), j = idx + direction;
+        if (idx < 0 || j < 0 || j >= peers.Count) return;
+        (peers[idx], peers[j]) = (peers[j], peers[idx]);
 
-        var olds = ManagerCards.Children.OfType<GroupCardControl>()
-            .ToDictionary(c => c.Group.Id, c => c.TranslatePoint(new Point(0, 0), ManagerCards));
-        list.Move(i, j);
+        var panel = ManagerCards;
+        var olds = panel.Children.OfType<GroupCardControl>()
+            .ToDictionary(c => c.Group.Id, c => c.TranslatePoint(new Point(0, 0), panel));
+
+        var merged = BuildMergedOrder(peers, groupPage: true);
+        AppState.Data.Groups.Clear();
+        foreach (var g in merged) AppState.Data.Groups.Add(g);
         RenderManagerCards();
-        ManagerCards.UpdateLayout();
-        foreach (var c in ManagerCards.Children.OfType<GroupCardControl>())
+        panel.UpdateLayout();
+        foreach (var c in panel.Children.OfType<GroupCardControl>())
         {
             if (!olds.TryGetValue(c.Group.Id, out var oldPos)) continue;
-            var now = c.TranslatePoint(new Point(0, 0), ManagerCards);
+            var now = c.TranslatePoint(new Point(0, 0), panel);
             var delta = oldPos - now;
             if (Math.Abs(delta.X) > 0.5 || Math.Abs(delta.Y) > 0.5)
                 Motion.AnimateDelta(c, delta);
@@ -346,7 +648,8 @@ public partial class SettingsWindow : Window
         RenderManagerCards();
         AppState.NotifyGroups(this);
 
-        Toasts.Show(ToastLayer, $"已删除分组「{group.Name}」", "撤销", () =>
+            string kind = group.CardType == "group" ? "分组" : CalendarCardState.TypeDisplayName(group.CardType);
+        Toasts.Show(ToastLayer, $"已删除{kind}「{group.Name}」", "撤销", () =>
         {
             list.Insert(Math.Min(index, list.Count), group);
             RenderManagerCards();
@@ -377,7 +680,7 @@ public partial class SettingsWindow : Window
     /// <summary>把（选中的）一批项目移到另一个分组；to 为 null 表示移出分组（回到桌面）。</summary>
     void MoveItemsToGroup(IReadOnlyList<LiuliItem> items, LiuliGroup from, LiuliGroup? to)
     {
-        if (to == from || items.Count == 0) return;
+        if (to == from || (to != null && to.CardType != "group") || items.Count == 0) return;
         int n = 0;
         foreach (var item in items)
         {
@@ -485,6 +788,7 @@ public partial class SettingsWindow : Window
         for (int i = children.Count - 1; i >= 0; i--)
         {
             if (children[i] is not GroupCardControl card) continue;
+            if (card.IsWidgetCard) continue;
             if (card.ActualWidth < 2 || card.ActualHeight < 2) continue;
             var tl = card.TranslatePoint(new Point(0, 0), ManagerCards);
             if (new Rect(tl, new Size(card.ActualWidth, card.ActualHeight)).Contains(p)) return card;
@@ -722,7 +1026,11 @@ public partial class SettingsWindow : Window
             _blur = WallpaperRenderer.Render(AppState.WallpaperImage, w, h,
                 10 + Math.Max(0.2, s.CardBlur), 1, vignette: false, overlay: tint);
         }
-        if (AppState.WallpaperImage != null) ManagerBg.ImageSource = AppState.WallpaperImage;
+        if (AppState.WallpaperImage != null)
+        {
+            ManagerBg.ImageSource = AppState.WallpaperImage;
+            WidgetBg.ImageSource = AppState.WallpaperImage;
+        }
 
         RefreshGlassCards();
         RefreshManagerCards();
@@ -783,6 +1091,8 @@ public partial class SettingsWindow : Window
                     break;
             }
         }
+        _clockPreviewCard?.ApplyAppearance(AppState.Data.Settings, _clear, _blur);
+        _calendarPreviewCard?.ApplyAppearance(AppState.Data.Settings, _clear, _blur);
     }
 
     // ---------------- 外观页 ----------------
@@ -1029,6 +1339,7 @@ public partial class SettingsWindow : Window
             _swAuto.IsChecked = s.AutoStart;
             _swPlus.IsChecked = s.PlusCard;
             _swSingle.IsChecked = s.SingleOpen;
+            _swCardSnap.IsChecked = s.CardSnapGuides;
         }
         if (_swTaskbar != null)
         {
@@ -1077,7 +1388,8 @@ public partial class SettingsWindow : Window
         var pad = new StackPanel { Margin = new Thickness(15, 13, 15, 13) };
         var grid = new UniformGrid { Columns = 4 };
 
-        IEnumerable<LiuliItem> items = AppState.Data.Groups.FirstOrDefault()?.Items is { Count: > 0 } first
+        var firstGroup = AppState.Data.Groups.FirstOrDefault(g => g.CardType == "group");
+        IEnumerable<LiuliItem> items = firstGroup?.Items is { Count: > 0 } first
             ? first
             : AppState.Data.FreeItems;
         int shown = 0;
@@ -1106,7 +1418,7 @@ public partial class SettingsWindow : Window
         }
 
         pad.Children.Add(grid);
-        var label = Ui.Text(AppState.Data.Groups.FirstOrDefault()?.Name ?? "新建分组", 12.5);
+        var label = Ui.Text(firstGroup?.Name ?? "新建分组", 12.5);
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.Margin = new Thickness(0, 10, 0, 0);
         pad.Children.Add(label);
@@ -1139,6 +1451,14 @@ public partial class SettingsWindow : Window
             RenderManagerCards();
         });
         AddRow(desktopStack, "显示桌面「＋ 新建分组」按钮", _swPlus, "默认在桌面右上角，可拖到任意位置；关闭后仍可在右键菜单新建分组");
+
+        _swCardSnap = MakeSwitch(s.CardSnapGuides, v =>
+        {
+            s.CardSnapGuides = v;
+            AppState.NotifyStyle(this);
+        });
+        AddRow(desktopStack, "拖动时智能对齐", _swCardSnap,
+            "移动或缩放卡片时吸附其它卡片的边缘与中心，并显示参考线；按住 Alt 可临时关闭");
 
         _swSingle = MakeSwitch(s.SingleOpen, v =>
         {

@@ -49,10 +49,30 @@ public class LiuliGroup : Obs
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
+    // group = 图标分组；clock = 时间卡片；calendar = 日历卡片。预留后续天气等卡片类型扩展。
+    private string _cardType = "group";
+    public string CardType { get => _cardType; set => Set(ref _cardType, value); }
+
     private string _name = "新建分组";
     public string Name { get => _name; set => Set(ref _name, value); }
 
     public ObservableCollection<LiuliItem> Items { get; set; } = new();
+
+    private bool _clockUse24Hour = true;
+    public bool ClockUse24Hour { get => _clockUse24Hour; set => Set(ref _clockUse24Hour, value); }
+
+    private bool _clockShowSeconds = true;
+    public bool ClockShowSeconds { get => _clockShowSeconds; set => Set(ref _clockShowSeconds, value); }
+
+    // 日历卡片正在浏览的年月（null 表示跟随现实当前年月）与是否显示相邻月份补位日期
+    private int? _calendarYear;
+    public int? CalendarYear { get => _calendarYear; set => Set(ref _calendarYear, value); }
+
+    private int? _calendarMonth;
+    public int? CalendarMonth { get => _calendarMonth; set => Set(ref _calendarMonth, value); }
+
+    private bool _calendarShowAdjacentDays = true;
+    public bool CalendarShowAdjacentDays { get => _calendarShowAdjacentDays; set => Set(ref _calendarShowAdjacentDays, value); }
 
     // 桌面层上的摆放位置（null 表示使用默认槽位，例如从未拖动过）
     private double? _deskX;
@@ -88,7 +108,7 @@ public class LiuliSettings : Obs
     public double EdgeRefract { get => _edgeRefract; set => Set(ref _edgeRefract, value); }
     public int GlassRate { get => _glassRate; set => Set(ref _glassRate, value); }
 
-    // 上次打开管理器时停在哪一页：0 分组 1 外观 2 通用
+    // 上次打开管理器时停在哪一页：0 分组 1 外观 2 通用 3 卡片（保留旧编号兼容已有配置）
     private int _managerTab = 0;
     public int ManagerTab { get => _managerTab; set => Set(ref _managerTab, value); }
 
@@ -100,6 +120,20 @@ public class LiuliSettings : Obs
 
     private bool _plusCard = true;
     public bool PlusCard { get => _plusCard; set => Set(ref _plusCard, value); }
+
+    private bool _cardSnapGuides = true;
+    public bool CardSnapGuides { get => _cardSnapGuides; set => Set(ref _cardSnapGuides, value); }
+
+    // 时间卡片全局显示偏好：关闭卡片后再次开启时仍沿用上次格式
+    private bool _clockUse24Hour = true;
+    public bool ClockUse24Hour { get => _clockUse24Hour; set => Set(ref _clockUse24Hour, value); }
+
+    private bool _clockShowSeconds = true;
+    public bool ClockShowSeconds { get => _clockShowSeconds; set => Set(ref _clockShowSeconds, value); }
+
+    // 日历卡片全局显示偏好：关闭卡片后再次开启时仍沿用
+    private bool _calendarShowAdjacentDays = true;
+    public bool CalendarShowAdjacentDays { get => _calendarShowAdjacentDays; set => Set(ref _calendarShowAdjacentDays, value); }
 
     // 「新建分组」卡在管理器里的位置（0 起，按所有卡片排；-1 = 默认放最后）
     private int _plusCardSlot = -1;

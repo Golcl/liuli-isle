@@ -30,7 +30,7 @@
                 <Border.Opacity>0</Border.Opacity>
             </Border>
             <!-- 内侧第二条细亮线：玻璃“厚度”感（iPhone 那种双层边） -->
-            <Border x:Name="InnerEdgeLayer" CornerRadius="16" BorderThickness="1" Margin="2.5" IsHitTestVisible="False">
+            <Border x:Name="InnerEdgeLayer" CornerRadius="16" BorderThickness="1" Margin="2" IsHitTestVisible="False">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop Color="#24FFFFFF" Offset="0"/>
@@ -41,30 +41,30 @@
             </Border>
             <!-- 实时玻璃的边缘进光：三层递减的描边，模拟 iPhone 玻璃边缘的受光。
                  纯矢量绘制，不依赖任何截图，所以永远和真实桌面同步（不会卡顿、不会和内部脱节）。 -->
-            <Border x:Name="RimGlow3" BorderThickness="26" IsHitTestVisible="False">
+            <Border x:Name="RimGlow3" BorderThickness="12" IsHitTestVisible="False">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#0AFFFFFF" Offset="0"/>
-                        <GradientStop Color="#05FFFFFF" Offset="0.55"/>
-                        <GradientStop Color="#08FFFFFF" Offset="1"/>
+                        <GradientStop Color="#08FFFFFF" Offset="0"/>
+                        <GradientStop Color="#04FFFFFF" Offset="0.55"/>
+                        <GradientStop Color="#06FFFFFF" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.BorderBrush>
             </Border>
-            <Border x:Name="RimGlow2" BorderThickness="13" IsHitTestVisible="False">
+            <Border x:Name="RimGlow2" BorderThickness="7" IsHitTestVisible="False">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#16FFFFFF" Offset="0"/>
-                        <GradientStop Color="#0AFFFFFF" Offset="0.55"/>
-                        <GradientStop Color="#12FFFFFF" Offset="1"/>
+                        <GradientStop Color="#12FFFFFF" Offset="0"/>
+                        <GradientStop Color="#08FFFFFF" Offset="0.55"/>
+                        <GradientStop Color="#0EFFFFFF" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.BorderBrush>
             </Border>
-            <Border x:Name="RimGlow1" BorderThickness="5" IsHitTestVisible="False">
+            <Border x:Name="RimGlow1" BorderThickness="3" IsHitTestVisible="False">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#26FFFFFF" Offset="0"/>
-                        <GradientStop Color="#12FFFFFF" Offset="0.55"/>
-                        <GradientStop Color="#1FFFFFFF" Offset="1"/>
+                        <GradientStop Color="#20FFFFFF" Offset="0"/>
+                        <GradientStop Color="#10FFFFFF" Offset="0.55"/>
+                        <GradientStop Color="#18FFFFFF" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.BorderBrush>
             </Border>

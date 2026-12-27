@@ -61,6 +61,21 @@ public static class Store
         data.IgnoredPaths ??= new();
         data.HiddenIcons ??= new();
         data.WallpaperPath ??= Wallpaper.CurrentPath();
+        // 功能卡片是按类型勾选的单一卡片：同一类型若有多张只保留第一张。
+        foreach (var widgetType in new[] { "clock", "calendar" })
+        {
+            var extras = data.Groups.Where(g => g.CardType == widgetType).Skip(1).ToList();
+            foreach (var extra in extras) data.Groups.Remove(extra);
+        }
+        var clocks = data.Groups.Where(g => g.CardType == "clock").ToList();
+        if (clocks.Count > 0)
+        {
+            data.Settings.ClockUse24Hour = clocks[0].ClockUse24Hour;
+            data.Settings.ClockShowSeconds = clocks[0].ClockShowSeconds;
+        }
+        var calendars = data.Groups.Where(g => g.CardType == "calendar").ToList();
+        if (calendars.Count > 0)
+            data.Settings.CalendarShowAdjacentDays = calendars[0].CalendarShowAdjacentDays;
         MigrateToFreeItems(data);
         return data;
     }
