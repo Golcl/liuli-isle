@@ -39,7 +39,8 @@ public partial class SettingsWindow : Window
     TextBlock _edgeRefractV = null!;
     TextBlock _cardOpacityV = null!, _cardBlurV = null!, _cardRadiusV = null!, _cardShadowV = null!;
     Grid _cardOpacityRow = null!, _cardBlurRow = null!;
-    ToggleButton _swAuto = null!, _swPlus = null!, _swSingle = null!;
+    ToggleButton _swAuto = null!, _swPlus = null!, _swSingle = null!, _swAutoUpdate = null!;
+    Button? _btnCheckUpdate;
     ToggleButton _swCardSnap = null!;
     GroupCardControl? _clockPreviewCard;
     GroupCardControl? _calendarPreviewCard;
@@ -130,6 +131,10 @@ public partial class SettingsWindow : Window
 
         BuildAppearancePage();
         BuildGeneralPage();
+
+        UpdateService.Changed += RefreshUpdateUi;
+        Closed += (_, _) => UpdateService.Changed -= RefreshUpdateUi;
+        RefreshUpdateUi();
 
         _navReady = true;
         OnTabChanged(Math.Clamp(AppState.Data.Settings.ManagerTab, 0, 3));
@@ -1340,6 +1345,7 @@ public partial class SettingsWindow : Window
             _swPlus.IsChecked = s.PlusCard;
             _swSingle.IsChecked = s.SingleOpen;
             _swCardSnap.IsChecked = s.CardSnapGuides;
+            if (_swAutoUpdate != null) _swAutoUpdate.IsChecked = s.AutoCheckUpdate;
         }
         if (_swTaskbar != null)
         {
@@ -1443,6 +1449,18 @@ public partial class SettingsWindow : Window
         AddRow(startupStack, "开机自动启动", _swAuto, "登录 Windows 后自动接管桌面");
         GeneralStack.Children.Add(startup);
 
+        var updateGroup = NewGroup(out var updateStack);
+        _swAutoUpdate = MakeSwitch(s.AutoCheckUpdate, v =>
+        {
+            s.AutoCheckUpdate = v;
+            AppState.NotifyStyle(this);
+        });
+        AddRow(updateStack, "自动检查新版本", _swAutoUpdate, "启动后自动检测 GitHub 上的最新版本，有新版本时弹窗提醒");
+        _btnCheckUpdate = new Button { Content = "检查更新", Style = (Style)FindResource("HeaderCardButton") };
+        _btnCheckUpdate.Click += (_, _) => UpdateService.CheckFromUser();
+        AddRow(updateStack, "版本更新", _btnCheckUpdate, "从 GitHub Release 获取安装包，下载后自动重启完成升级");
+        GeneralStack.Children.Add(updateGroup);
+
         var desktop = NewGroup(out var desktopStack);
         _swPlus = MakeSwitch(s.PlusCard, v =>
         {
@@ -1469,7 +1487,7 @@ public partial class SettingsWindow : Window
         GeneralStack.Children.Add(desktop);
 
         var about = NewGroup(out var aboutStack);
-        AddRow(aboutStack, "版本", ValueText("0.2 · 原生版"));
+        AddRow(aboutStack, "版本", ValueText("v" + UpdateService.CurrentVersionText));
         AddRow(aboutStack, "配置位置", ValueText(Paths.DataFile));
         GeneralStack.Children.Add(about);
 
@@ -1485,6 +1503,37 @@ public partial class SettingsWindow : Window
         GeneralStack.Children.Add(exitGroup);
 
         GeneralStack.Children.Add(SectionFoot("退出后恢复系统桌面图标，并把任务栏还原为系统原生样式。"));
+    }
+
+    void RefreshUpdateUi()
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(RefreshUpdateUi)); return; }
+        if (SidebarUpdateBadge != null)
+            SidebarUpdateBadge.Visibility = UpdateService.Latest != null ? Visibility.Visible : Visibility.Collapsed;
+        if (SidebarUpdateSub != null)
+        {
+            SidebarUpdateSub.Text = UpdateService.Latest != null ? $"发现新版本 v{UpdateService.Latest.VersionText}"
+                : UpdateService.IsChecking ? "正在检查更新…"
+                : !string.IsNullOrEmpty(UpdateService.StatusText) ? UpdateService.StatusText : "点击检查新版本";
+        }
+        if (FootVersion != null) FootVersion.Text = $"v{UpdateService.CurrentVersionText} · 琉璃岛";
+        if (_btnCheckUpdate != null) _btnCheckUpdate.Content = UpdateService.IsChecking ? "检查中…" : "检查更新";
+    }
+
+    void OnSidebarUpdateClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        UpdateService.CheckFromUser();
+        e.Handled = true;
+    }
+
+    void OnSidebarUpdateEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (SidebarUpdateCard != null) SidebarUpdateCard.Background = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+    }
+
+    void OnSidebarUpdateLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (SidebarUpdateCard != null) SidebarUpdateCard.Background = Brushes.Transparent;
     }
 
     static TextBlock ValueText(string text)

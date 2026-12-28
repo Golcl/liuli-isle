@@ -14,7 +14,7 @@ if (-not (Test-Path -LiteralPath $islDst) -and (Test-Path -LiteralPath $islSrc))
     Copy-Item -LiteralPath $islSrc -Destination $islDst -Force
 }
 
-& $IsccPath (Join-Path $PSScriptRoot 'LiuliIsle.iss')
+& $IsccPath "/DAppVersion=$version" (Join-Path $PSScriptRoot 'LiuliIsle.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
 $out = Join-Path $root "dist\installer\LiuliIsle-Setup-$version.exe"

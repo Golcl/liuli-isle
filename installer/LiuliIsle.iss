@@ -1,4 +1,6 @@
-﻿#define AppVersion "0.3.3"
+﻿#ifndef AppVersion
+  #define AppVersion "0.3.3"
+#endif
 
 [Setup]
 AppId={{B4C6D0E2-1F3A-4B5C-8D7E-9F0A1B2C3D4E}
@@ -84,5 +86,7 @@ begin
   begin
     RemoveDataFolder;
     RemoveDir(ExpandConstant('{app}'));
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'LiuliIsle');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LiuliIsle');
   end;
 end;

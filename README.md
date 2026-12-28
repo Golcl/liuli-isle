@@ -12,13 +12,13 @@
 
 下载页面：<https://golcl.github.io/liuli-isle/>
 
-也可以直接下载最新版安装包：[LiuliIsle-Setup-0.3.3.exe](https://github.com/Golcl/liuli-isle/releases/download/v0.3.3/LiuliIsle-Setup-0.3.3.exe)（已自带 .NET 运行时，无需另装），历史版本和免安装 zip 见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
+也可以直接下载最新版安装包：[LiuliIsle-Setup-0.3.4.exe](https://github.com/Golcl/liuli-isle/releases/download/v0.3.4/LiuliIsle-Setup-0.3.4.exe)（已自带 .NET 运行时，无需另装），历史版本和免安装 zip 见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
 
-1. 下载并双击运行 `LiuliIsle-Setup-0.3.3.exe` 安装包，按提示选择安装位置并安装
+1. 下载并双击运行 `LiuliIsle-Setup-0.3.4.exe` 安装包，按提示选择安装位置并安装
 2. 安装完成后会自动启动琉璃岛（也可从开始菜单点击「琉璃岛」），程序常驻托盘（图标默认在托盘折叠区）
 3. 托盘右键 →「桌面管理器」开始分组；卸载可直接在 Windows「设置 → 应用 → 安装的应用」里找到「琉璃岛」卸载
 
-> 当前版本：v0.3.3 · Windows 10 2004+ / Windows 11（x64）
+> 当前版本：v0.3.4 · Windows 10 2004+ / Windows 11（x64）
 
 ## 功能
 
@@ -29,6 +29,7 @@
 - **桌面功能卡片**：管理器新增独立「卡片」页，勾选即可在桌面显示时间卡片（滚轮翻字动画、24 小时制 / 秒数切换）或农历日历卡片（农历月日、节气节日、点击标题切换日 / 月 / 年视图、直接切月按钮），取消勾选立即移除
 - **拖动智能对齐**：拖动位置或调整尺寸时自动吸附其它卡片的边缘与中心并显示参考线（按住 Alt 临时关闭，可在通用页开关）
 - **桌面管理器**：分组、卡片、外观、通用 四页设置
+- **新版本提醒与一键更新**：自动检查 GitHub 最新版本，有新版本时弹出更新说明，点「下载并重启更新」即可下载安装包、自动安装并重启升级；托盘右键和管理器侧栏 / 通用页均可手动「检查更新」
 - **任务栏毛玻璃**：内置任务栏样式模块（Windows 11），可调圆角、模糊、色调
 - **托盘常驻**：托盘图标 + 深色圆角右键菜单（图标列 / 分隔线 / 悬停高亮），双击打开管理器
 

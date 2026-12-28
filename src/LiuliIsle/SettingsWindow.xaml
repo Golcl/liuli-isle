@@ -153,8 +153,26 @@
 
                 <Border Grid.Row="2" Margin="16,10,16,14" BorderBrush="{StaticResource Hairline}"
                         BorderThickness="0,1,0,0" Padding="0,12,0,0">
-                    <TextBlock x:Name="FootVersion" Text="v0.2 · 原生版" FontSize="11"
-                               Foreground="{StaticResource Label2}"/>
+                    <StackPanel>
+                        <Border x:Name="SidebarUpdateCard" Background="Transparent" CornerRadius="8" Padding="10,8" Cursor="Hand"
+                                MouseLeftButtonUp="OnSidebarUpdateClick" MouseEnter="OnSidebarUpdateEnter" MouseLeave="OnSidebarUpdateLeave">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Fluent}" FontSize="14" Width="18"
+                                               TextAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Label}"/>
+                                    <TextBlock Text="检查更新" FontSize="12.5" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Label}"/>
+                                    <Border x:Name="SidebarUpdateBadge" CornerRadius="4" Padding="5,1" Margin="8,0,0,0"
+                                            Background="#33F59E3C" Visibility="Collapsed" VerticalAlignment="Center">
+                                        <TextBlock Text="可更新" FontSize="10" Foreground="#F8A85A"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="SidebarUpdateSub" Text="点击检查新版本" FontSize="11"
+                                           Margin="26,4,0,0" Foreground="{StaticResource Label2}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="FootVersion" Text="v0.3.3" FontSize="11" Margin="10,8,0,0"
+                                   Foreground="{StaticResource Label2}"/>
+                    </StackPanel>
                 </Border>
             </Grid>
         </Border>

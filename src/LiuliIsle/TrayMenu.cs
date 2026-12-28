@@ -12,6 +12,8 @@ public sealed class TrayMenuItem
 {
     public string? Glyph { get; init; }
     public string? Label { get; init; }
+    public string? Badge { get; init; }
+    public string? SubLabel { get; init; }
     public Action? Action { get; init; }
     public bool Separator { get; init; }
     public static TrayMenuItem Sep() => new() { Separator = true };
@@ -109,40 +111,51 @@ public sealed class TrayMenu : Window
 
     FrameworkElement BuildItem(TrayMenuItem item, FontFamily uiFont, FontFamily glyphFont)
     {
+        var rightStack = new StackPanel { Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var labelRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        labelRow.Children.Add(new TextBlock
+        {
+            Text = item.Label, FontFamily = uiFont, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = TextBrush,
+        });
+        if (!string.IsNullOrEmpty(item.Badge))
+        {
+            labelRow.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 0.5, 5, 0.5), Margin = new Thickness(8, 0, 0, 0),
+                Background = Brush(0x33, 0xF5, 0x9E, 0x3C), VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = item.Badge, FontFamily = uiFont, FontSize = 10, Foreground = Brush(0xFF, 0xF8, 0xA8, 0x5A) },
+            });
+        }
+        rightStack.Children.Add(labelRow);
+        if (!string.IsNullOrEmpty(item.SubLabel))
+        {
+            rightStack.Children.Add(new TextBlock
+            {
+                Text = item.SubLabel, FontFamily = uiFont, FontSize = 11,
+                Margin = new Thickness(0, 2, 0, 0), Foreground = Brush(0xA0, 0xB4, 0xC0, 0xD0),
+            });
+        }
+
+        var grid = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var glyphTb = new TextBlock
+        {
+            Text = item.Glyph, FontFamily = glyphFont, FontSize = 12.5, Width = 16,
+            TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = IconBrush,
+        };
+        grid.Children.Add(glyphTb);
+        Grid.SetColumn(rightStack, 1);
+        grid.Children.Add(rightStack);
+
         var row = new Border
         {
-            Height = 26,
+            Height = item.SubLabel != null ? 42 : 26,
             CornerRadius = new CornerRadius(5),
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
-            Padding = new Thickness(9, 0, 12, 0),
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = item.Glyph,
-                        FontFamily = glyphFont,
-                        FontSize = 12.5,
-                        Width = 16,
-                        TextAlignment = TextAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Foreground = IconBrush,
-                    },
-                    new TextBlock
-                    {
-                        Text = item.Label,
-                        FontFamily = uiFont,
-                        FontSize = 12,
-                        Margin = new Thickness(7, 0, 0, 0),
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Foreground = TextBrush,
-                    },
-                },
-            },
+            Padding = new Thickness(9, 0, 14, 0),
+            Child = grid,
         };
         row.MouseEnter += (_, _) => row.Background = HoverBrush;
         row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;

@@ -155,6 +155,10 @@ public class LiuliSettings : Obs
     private bool _autoStart = false;
     public bool AutoStart { get => _autoStart; set => Set(ref _autoStart, value); }
 
+    // 启动后后台自动检查 GitHub Release 新版本（发现新版本时弹窗提醒）
+    private bool _autoCheckUpdate = true;
+    public bool AutoCheckUpdate { get => _autoCheckUpdate; set => Set(ref _autoCheckUpdate, value); }
+
     // ---------------- 任务栏半透明模糊 ----------------
     // 直接内置到 LiuliIsle：启动时应用到 explorer 的任务栏，退出时还原系统原生样式。
     private bool _taskbarGlass = true;

@@ -44,6 +44,7 @@ public partial class App : Application
 
         AppState.Init();
         UninstallRegistration.EnsureRegistered();
+        UpdateService.StartAutoCheck();
         // 内置任务栏半透明模糊：后台线程负责注入 / 跟随 explorer 重启，不阻塞启动
         TaskbarGlass.Apply(AppState.Data.Settings);
 
@@ -131,6 +132,15 @@ public partial class App : Application
     static void ShowTrayMenu() => TrayMenu.Toggle(new TrayMenuItem[]
     {
         new() { Glyph = "\uE713", Label = "打开桌面管理器", Action = OpenManager },
+        new()
+        {
+            Glyph = "\uE72C",
+            Label = "检查更新",
+            Badge = UpdateService.Latest != null ? "可更新" : (UpdateService.IsChecking ? "…" : null),
+            SubLabel = UpdateService.Latest != null ? $"发现新版本 v{UpdateService.Latest.VersionText}"
+                     : UpdateService.IsChecking ? "正在检查更新…" : null,
+            Action = UpdateService.CheckFromUser,
+        },
         TrayMenuItem.Sep(),
         new() { Glyph = "\uE7E8", Label = "退出琉璃岛", Action = ExitApp },
     });
@@ -210,6 +220,7 @@ public partial class App : Application
 
     public static void ExitApp()
     {
+        UpdateService.StopAutoCheck();
         // 退出前把任务栏和桌面图标都还原成系统原生状态（先还原、再落盘，下次启动会重新隐藏）
         TaskbarGlass.Shutdown();
         DesktopIconHider.RestoreAll(AppState.Data);
@@ -224,6 +235,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        UpdateService.StopAutoCheck();
         TaskbarGlass.Shutdown();
         DesktopIconHider.RestoreAll(AppState.Data);
         DesktopIcons.Restore();
