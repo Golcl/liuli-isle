@@ -28,6 +28,14 @@ public partial class App : Application
             return;
         }
 
+        // 卸载：LiuliIsle.exe --uninstall [--quiet]（由 Windows「安装的应用」调用）
+        if (e.Args.Contains("--uninstall"))
+        {
+            UninstallRegistration.RunUninstall(e.Args.Contains("--quiet"));
+            Shutdown();
+            return;
+        }
+
         DispatcherUnhandledException += (_, args) =>
         {
             MessageBox.Show(args.Exception.Message, "琉璃岛 · 出错了", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -35,6 +43,7 @@ public partial class App : Application
         };
 
         AppState.Init();
+        UninstallRegistration.EnsureRegistered();
         // 内置任务栏半透明模糊：后台线程负责注入 / 跟随 explorer 重启，不阻塞启动
         TaskbarGlass.Apply(AppState.Data.Settings);
 
@@ -91,7 +100,7 @@ public partial class App : Application
         catch { }
     }
 
-    static void SignalRunningInstanceToExit()
+    internal static void SignalRunningInstanceToExit()
     {
         try
         {
