@@ -351,14 +351,17 @@ public sealed class UpdateWindow : Window
         _progressText.Text = "正在下载安装包… 0%";
         _primaryBtn.Content = "下载中…";
 
-        var progress = new Progress<double>(p =>
+        var progress = new Progress<DownloadProgress>(d =>
         {
+            double p = d.TotalBytes > 0 ? Math.Clamp(d.DoneBytes / (double)d.TotalBytes, 0, 1) : 0;
             _progressBar.Value = p * 100;
-            double doneMb = p * (_info.AssetSize / 1048576.0);
-            double totalMb = _info.AssetSize / 1048576.0;
+            double doneMb = d.DoneBytes / 1048576.0;
+            double totalMb = d.TotalBytes / 1048576.0;
+            double speedMb = d.BytesPerSecond / 1048576.0;
+            string speedText = speedMb >= 0.1 ? $"{speedMb:F2} MB/s" : $"{d.BytesPerSecond / 1024.0:F0} KB/s";
             string mb = totalMb > 0 ? $"{doneMb:F1} / {totalMb:F1} MB" : $"{doneMb:F1} MB";
             _progressText.Text = totalMb > 0
-                ? $"正在下载安装包… {(int)Math.Round(p * 100)}% · {mb}"
+                ? $"正在下载安装包… {(int)Math.Round(p * 100)}% · {speedText} · {mb}"
                 : $"正在下载安装包… {(int)Math.Round(p * 100)}%";
         });
 

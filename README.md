@@ -12,13 +12,13 @@
 
 下载页面：<https://golcl.github.io/liuli-isle/>
 
-也可以直接下载最新版安装包：[LiuliIsle-Setup-0.3.5.exe](https://github.com/Golcl/liuli-isle/releases/download/v0.3.5/LiuliIsle-Setup-0.3.5.exe)（已自带 .NET 运行时，无需另装），历史版本和免安装 zip 见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
+也可以直接下载最新版安装包：[LiuliIsle-Setup-0.3.6.exe](https://github.com/Golcl/liuli-isle/releases/download/v0.3.6/LiuliIsle-Setup-0.3.6.exe)（已自带 .NET 运行时，无需另装），历史版本和免安装 zip 见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
 
-1. 下载并双击运行 `LiuliIsle-Setup-0.3.5.exe` 安装包，按提示选择安装位置并安装
+1. 下载并双击运行 `LiuliIsle-Setup-0.3.6.exe` 安装包，按提示选择安装位置并安装
 2. 安装完成后会自动启动琉璃岛（也可从开始菜单点击「琉璃岛」），程序常驻托盘（图标默认在托盘折叠区）
 3. 托盘右键 →「桌面管理器」开始分组；卸载可直接在 Windows「设置 → 应用 → 安装的应用」里找到「琉璃岛」卸载
 
-> 当前版本：v0.3.5 · Windows 10 2004+ / Windows 11（x64）
+> 当前版本：v0.3.6 · Windows 10 2004+ / Windows 11（x64）
 
 ## 功能
 

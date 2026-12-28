@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,6 +23,8 @@ public sealed class UpdateInfo
     public long AssetSize { get; init; }
     public string? Sha256 { get; init; }
 }
+
+public readonly record struct DownloadProgress(long DoneBytes, long TotalBytes, double BytesPerSecond);
 
 /// <summary>
 /// GitHub Release 更新检查与一键更新：
@@ -262,35 +265,33 @@ public static class UpdateService
         return "- 优化产品体验，提升稳定性\n- 修复已知问题";
     }
 
-    public static async Task<string> DownloadInstallerAsync(UpdateInfo info, IProgress<double> progress, CancellationToken ct)
+    public static async Task<string> DownloadInstallerAsync(UpdateInfo info, IProgress<DownloadProgress> progress, CancellationToken ct)
     {
         string dir = Path.Combine(Path.GetTempPath(), "LiuliIsleUpdate");
         Directory.CreateDirectory(dir);
         string file = Path.Combine(dir, info.AssetName);
-        string? old = file + ".download";
+        string old = file + ".download";
         if (File.Exists(old)) File.Delete(old);
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         linked.CancelAfter(TimeSpan.FromMinutes(15));
 
-        using (var resp = await _http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, linked.Token))
+        bool parallelOk = false;
+        try
         {
-            resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? info.AssetSize;
-            await using var src = await resp.Content.ReadAsStreamAsync(linked.Token);
-            await using (var dst = new FileStream(old, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                byte[] buf = new byte[256 * 1024];
-                long readTotal = 0;
-                int n;
-                while ((n = await src.ReadAsync(buf, linked.Token)) > 0)
-                {
-                    await dst.WriteAsync(buf.AsMemory(0, n), linked.Token);
-                    readTotal += n;
-                    if (total > 0) progress.Report(Math.Clamp(readTotal / (double)total, 0, 1));
-                }
-            }
+            parallelOk = await TryParallelDownloadAsync(info, old, linked.Token, progress);
         }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("parallel download failed, fallback to single stream: " + ex.Message);
+        }
+
+        if (!parallelOk)
+            await SingleStreamDownloadAsync(info, old, linked.Token, progress);
 
         File.Move(old, file, true);
         FileInfo fi = new(file);
@@ -306,8 +307,199 @@ public static class UpdateService
                 throw new IOException("安装包 SHA256 校验失败，文件可能不完整，请重试下载。");
         }
 
-        progress.Report(1.0);
+        progress.Report(new DownloadProgress(fi.Length, fi.Length, 0));
         return file;
+    }
+
+    // 浏览器下载快是因为并行分段；GitHub Release 底层存储支持 Range（206），
+    // 单连接走代理容易受单条链路波动影响，多路动态分块可让快连接多领任务。
+    const int ParallelWorkers = 6;
+    const int ChunkSize = 2 * 1024 * 1024;
+
+    static async Task<bool> TryParallelDownloadAsync(UpdateInfo info, string path, CancellationToken ct, IProgress<DownloadProgress> progress)
+    {
+        long total = info.AssetSize;
+        // 用 Range: bytes=0-0 探测分段支持与真实总大小；若不支持返回 false 走单连接
+        using (var probe = new HttpRequestMessage(HttpMethod.Get, info.DownloadUrl))
+        {
+            probe.Headers.Range = new RangeHeaderValue(0, 0);
+            using var resp = await _http.SendAsync(probe, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (resp.StatusCode != HttpStatusCode.PartialContent)
+            {
+                Debug.WriteLine($"range probe status: {(int)resp.StatusCode}");
+                return false;
+            }
+            if (resp.Content.Headers.ContentRange?.Length is long len && len > 0) total = len;
+        }
+        if (total <= 0) return false;
+
+        // 预分配目标文件，之后各分块按绝对偏移并行写入，无需加锁 seek
+        using (var pre = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
+            pre.SetLength(total);
+
+        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
+        int numChunks = (int)((total + ChunkSize - 1L) / ChunkSize);
+        int nextChunk = -1;
+        long downloaded = 0;
+        long[] partial = new long[ParallelWorkers];
+        int rangeRejected = 0;
+
+        using var workersCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var reporterCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        long GetDone() {
+            long s = Interlocked.Read(ref downloaded);
+            for (int i = 0; i < partial.Length; i++) s += Interlocked.Read(ref partial[i]);
+            return s;
+        }
+        var reporter = ReportProgressLoopAsync(total, GetDone, progress, reporterCts.Token);
+
+        var workers = Enumerable.Range(0, ParallelWorkers).Select(w => Task.Run(async () =>
+        {
+            while (!workersCts.Token.IsCancellationRequested)
+            {
+                int idx = Interlocked.Increment(ref nextChunk);
+                if (idx >= numChunks) return;
+                long start = idx * (long)ChunkSize;
+                int len = (int)Math.Min(ChunkSize, total - start);
+                byte[] buf = new byte[len];
+
+                bool ok = await DownloadChunkAsync(info.DownloadUrl, start, len, buf,
+                    bytesInChunk => Interlocked.Exchange(ref partial[w], bytesInChunk),
+                    () => Interlocked.Exchange(ref rangeRejected, 1), workersCts.Token);
+                if (!ok)
+                {
+                    if (Volatile.Read(ref rangeRejected) == 1 || workersCts.IsCancellationRequested)
+                        return;
+                    workersCts.Cancel();
+                    throw new IOException("分块下载多次重试失败");
+                }
+                await RandomAccess.WriteAsync(handle, buf, start, ct);
+                Interlocked.Add(ref downloaded, len);
+                Interlocked.Exchange(ref partial[w], 0);
+            }
+        }, workersCts.Token)).ToArray();
+
+        try
+        {
+            await Task.WhenAll(workers);
+            if (Volatile.Read(ref rangeRejected) == 1) return false;
+            ct.ThrowIfCancellationRequested();
+            if (Interlocked.Read(ref downloaded) != total)
+                throw new IOException($"分块下载字节数不完整（{Interlocked.Read(ref downloaded)} / {total}）");
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("parallel worker error: " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            try { reporterCts.Cancel(); } catch { }
+            try { await reporter; } catch { }
+        }
+    }
+
+    static async Task<bool> DownloadChunkAsync(string url, long start, int len, byte[] buf, Action<long> onBytesRead, Action onRangeRejected, CancellationToken ct)
+    {
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                stallCts.CancelAfter(TimeSpan.FromSeconds(30));
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.Range = new RangeHeaderValue(start, start + len - 1);
+                using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, stallCts.Token);
+                if (resp.StatusCode == HttpStatusCode.OK)
+                {
+                    onRangeRejected();
+                    return false;
+                }
+                if (resp.StatusCode != HttpStatusCode.PartialContent)
+                    throw new IOException($"range status {(int)resp.StatusCode}");
+
+                await using var src = await resp.Content.ReadAsStreamAsync(stallCts.Token);
+                int offset = 0;
+                while (offset < len)
+                {
+                    // 30 秒内完全读不到新数据视为链路卡死，取消本次尝试并重试该分块
+                    stallCts.CancelAfter(TimeSpan.FromSeconds(30));
+                    int n = await src.ReadAsync(buf.AsMemory(offset, len - offset), stallCts.Token);
+                    if (n <= 0) throw new IOException($"range eof ({offset}/{len})");
+                    offset += n;
+                    onBytesRead(offset);
+                }
+                return true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"chunk {start} attempt {attempt} failed: {ex.Message}");
+                if (attempt < 3)
+                {
+                    try { await Task.Delay(300 * attempt, ct); } catch (OperationCanceledException) { throw; }
+                }
+            }
+        }
+        return false;
+    }
+
+    static async Task SingleStreamDownloadAsync(UpdateInfo info, string path, CancellationToken ct, IProgress<DownloadProgress> progress)
+    {
+        using var reporterCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        long readTotal = 0;
+        using var resp = await _http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+        long total = resp.Content.Headers.ContentLength ?? info.AssetSize;
+        var reporter = ReportProgressLoopAsync(total, () => Interlocked.Read(ref readTotal), progress, reporterCts.Token);
+        try
+        {
+            await using var src = await resp.Content.ReadAsStreamAsync(ct);
+            await using var dst = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+            byte[] buf = new byte[256 * 1024];
+            int n;
+            while ((n = await src.ReadAsync(buf, ct)) > 0)
+            {
+                await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                Interlocked.Add(ref readTotal, n);
+            }
+        }
+        finally
+        {
+            try { reporterCts.Cancel(); } catch { }
+            try { await reporter; } catch { }
+        }
+    }
+
+    static async Task ReportProgressLoopAsync(long total, Func<long> getDone, IProgress<DownloadProgress> progress, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        long lastBytes = 0;
+        double lastMs = 0, smoothBps = 0;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(200, ct);
+                long cur = getDone();
+                double ms = sw.Elapsed.TotalMilliseconds;
+                double dt = (ms - lastMs) / 1000.0;
+                double inst = dt > 0 ? Math.Max(0, (cur - lastBytes) / dt) : 0;
+                smoothBps = smoothBps <= 0 ? inst : smoothBps * 0.65 + inst * 0.35;
+                progress.Report(new DownloadProgress(cur, total, smoothBps));
+                lastBytes = cur;
+                lastMs = ms;
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>后台静默运行安装包，安装完成后重新启动安装目录下的 LiuliIsle.exe。</summary>
