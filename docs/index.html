@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>下载 琉璃岛 · LiuliIsle — 把桌面图标收进琉璃卡片</title>
-<meta name="description" content="琉璃岛 LiuliIsle：把桌面图标按组收进毛玻璃卡片的 Windows 桌面整理工具。支持自由拖动、排序，圆角、模糊、液态玻璃折射实时可调，内置 Windows 11 任务栏毛玻璃。">
+<title>下载 琉璃岛 · LiuliIsle — 毛玻璃桌面分组、时间与农历日历卡片</title>
+<meta name="description" content="琉璃岛 LiuliIsle：把桌面图标按组收进毛玻璃卡片的 Windows 桌面整理工具。支持独立时间卡片、农历日历卡片（节气节日）、自由拖动对齐、圆角与液态玻璃实时调节、Windows 11 任务栏毛玻璃和新版本一键更新。">
 <meta property="og:title" content="琉璃岛 · LiuliIsle">
-<meta property="og:description" content="把桌面图标收进一块块「琉璃」卡片里的 Windows 桌面整理工具。">
+<meta property="og:description" content="把桌面图标收进「琉璃」卡片，内置翻字时间卡片、农历日历卡片、Windows 11 任务栏毛玻璃与一键更新。">
 <meta property="og:image" content="screenshots/desktop.jpg">
 <meta name="theme-color" content="#0b0e17">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -207,7 +207,7 @@
   <section class="hero wrap">
     <span class="badge"><i></i>Windows 10 / 11 · x64 · 一键安装</span>
     <h1>琉璃岛<span>LIULI ISLE</span></h1>
-    <p class="tagline">把散落在桌面上的图标按组收进一块块「琉璃」卡片，桌面从此干净清爽。卡片可自由拖动、排序，圆角、模糊、阴影、液态玻璃折射实时可调，还内置了 Windows 11 任务栏毛玻璃。</p>
+    <p class="tagline">把散落在桌面上的图标按组收进一块块「琉璃」卡片，桌面从此干净清爽。还能在桌面单独放上翻字时间卡片和农历日历卡片，圆角、模糊、液态玻璃折射实时可调，内置 Windows 11 任务栏毛玻璃与新版本一键更新。</p>
 
     <div class="cta">
       <a class="btn btn-primary" id="dl" href="https://github.com/Golcl/liuli-isle/releases/download/v0.3.4/LiuliIsle-Setup-0.3.4.exe">
@@ -240,6 +240,16 @@
         <p>把桌面快捷方式、文件和文件夹拖进分组卡片；组内图标自动隐藏，退出时原样还原，连桌面格子位置都不变。</p>
       </div>
       <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/><path d="M6 3.5 4 5.5"/><path d="m18 3.5 2 2"/></svg></div>
+        <h3>时间卡片</h3>
+        <p>独立显示在桌面的翻字时钟：大号时:分 + 独立秒数胶囊，变化时数字自上而下滚轮翻动；底部进度条显示今天已流逝的时间比例，右键可切 24 小时制与秒数开关。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18"/><path d="M8 2.5v4"/><path d="M16 2.5v4"/><rect x="7" y="13" width="4" height="4" rx="1.2"/></svg></div>
+        <h3>农历日历卡片</h3>
+        <p>公历、农历、二十四节气与常见节日一屏看清；点击标题在日 / 月 / 十年三级视图间切换，今天毛玻璃圆角高亮，右上角一键回到本月。</p>
+      </div>
+      <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-2 0-.5-.2-1-.5-1.4-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 22 9.7C22 6 17.5 3 12 3Z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="10.5" r="1"/></svg></div>
         <h3>外观实时可调</h3>
         <p>背景效果（默认 / 透明 / 毛玻璃）、白雾浓度、圆角、阴影强度、液态玻璃边缘折射……改完立刻生效。</p>
@@ -247,12 +257,17 @@
       <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h14"/><path d="M5 15h14"/><path d="M9 4 7 20"/><path d="m17 4-2 16"/></svg></div>
         <h3>自由布局</h3>
-        <p>卡片可拖动换位、拖边角调整大小、整组排序；在桌面空白处左键拖出选框还能一次框选多张卡片，按住标题栏整组一起搬。</p>
+        <p>卡片可拖动换位、拖边角调整大小、整组排序；移动或缩放时自动吸附其它卡片的边缘与中心并显示参考线（按住 Alt 临时关闭）；也能左键框选多张卡片整组移动。</p>
       </div>
       <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/><path d="M9 9v11"/></svg></div>
         <h3>桌面管理器</h3>
         <p>分组、卡片、外观、通用四页设置，卡片页可勾选时间 / 日历卡片，分组页支持新建 / 重命名 / 删除分组。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+        <h3>新版本一键更新</h3>
+        <p>启动后自动检查 GitHub 最新版本（可在设置中开关），发现新版本会弹窗说明更新内容，一键下载安装包、自动安装并重启升级，也能从托盘手动检查。</p>
       </div>
       <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 13h20"/><path d="M7 16h4"/></svg></div>
@@ -269,8 +284,9 @@
 
   <section id="shots" class="wrap">
     <h2>截图</h2>
-    <p class="sub">桌面管理器、托盘菜单与外观调节。</p>
+    <p class="sub">桌面功能卡片、桌面框选、管理器与托盘菜单。</p>
     <div class="shots">
+      <div class="shot wide"><img src="screenshots/cards-overview.png" alt="桌面功能卡片：时间卡片与农历日历卡片"><div class="shot-cap">独立桌面卡片：翻字时间卡片（左）与农历日历卡片（右），共享毛玻璃外观与智能对齐</div></div>
       <div class="shot wide"><img src="screenshots/select.jpg" alt="桌面左键框选分组卡片"><div class="shot-cap">桌面左键框选：框住的分组卡片高亮选中，按住标题栏拖动即可整组移动</div></div>
       <div class="shot"><img src="screenshots/manager.png" alt="桌面管理器 · 外观设置"><div class="shot-cap">桌面管理器 · 外观设置：实时预览卡片效果</div></div>
       <div class="shot"><img src="screenshots/tray-menu.png" alt="托盘右键菜单"><div class="shot-cap">托盘右键菜单</div></div>
@@ -294,7 +310,7 @@
       <div class="card step">
         <div class="n">3</div>
         <h3>开始整理</h3>
-        <p>托盘右键 →「打开桌面管理器」新建分组，把桌面图标拖进卡片就行；也可从开始菜单点击「琉璃岛」启动。</p>
+        <p>托盘右键 →「打开桌面管理器」新建分组，把桌面图标拖进卡片；或在「卡片」页选中时间 / 日历卡片直接摆上桌面。</p>
       </div>
     </div>
     <div class="notes">
