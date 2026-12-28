@@ -86,6 +86,7 @@ public partial class GroupCardControl : UserControl
         _moreButton.Click += (_, _) => MenuRequested?.Invoke(Group, _moreButton);
         _renameBox.KeyDown += OnRenameKey;
         _renameBox.LostFocus += (_, _) => CommitRename(true);
+        _renameBox.LostKeyboardFocus += (_, _) => CommitRename(true);
         Render();
     }
 
@@ -173,7 +174,7 @@ public partial class GroupCardControl : UserControl
 
         _renameOverlay = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x22, 0x26, 0x2E)),
+            Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x22, 0x26, 0x2E)),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(2),
             Child = _renameBox,
@@ -630,6 +631,18 @@ public partial class GroupCardControl : UserControl
         });
     }
 
+    public bool IsRenaming => _renameBox.Visibility == Visibility.Visible;
+
+    public void CommitRenameFromOutside(bool ok = true) => CommitRename(ok);
+
+    /// <summary>判断卡片内某个局部坐标是否落在正在显示的改名输入框里。</summary>
+    public bool IsPointInRenameBox(Point localPoint)
+    {
+        if (!IsRenaming) return false;
+        Point p = TranslatePoint(localPoint, _renameBox);
+        return new Rect(0, 0, _renameBox.ActualWidth, _renameBox.ActualHeight).Contains(p);
+    }
+
     void OnRenameKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
@@ -649,6 +662,8 @@ public partial class GroupCardControl : UserControl
         if (_renameBox.Visibility != Visibility.Visible) return;
         var value = _renameBox.Text.Trim();
         _renameBox.Visibility = Visibility.Collapsed;
+        if (_renameBox.IsMouseCaptured) _renameBox.ReleaseMouseCapture();
+        if (Keyboard.FocusedElement == _renameBox) Keyboard.ClearFocus();
         if (_renameOverlay != null) _renameOverlay.Visibility = Visibility.Collapsed;
         if (!IsWidgetCard) _nameText.Visibility = Visibility.Visible;
         if (ok && value.Length > 0 && value != Group.Name)

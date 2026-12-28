@@ -17,7 +17,8 @@ namespace LiuliIsle;
 /// 桌面层窗口：只把「分组」以液态玻璃卡片的形式浮在真实桌面之上。
 /// 窗口除卡片（以及临时出现的菜单 / 提示条）以外的区域完全透明（alpha = 0），
 /// 系统会把这些区域的鼠标消息直接交给下面的桌面窗口 —— 桌面右键菜单、鼠标框选、
-/// 拖动 / 重命名图标等一切原生功能都保持原样，不做任何接管。
+/// 拖动 / 重命名图标等一切原生功能都保持原样。桌面空白处普通左键拖动由系统原生画出选框、
+/// 选中桌面图标，同时旁边的透明层同步点亮被框住的卡片，实现原生图标与卡片一起多选。
 /// </summary>
 public partial class DesktopWindow : Window
 {
@@ -43,12 +44,13 @@ public partial class DesktopWindow : Window
     IntPtr _hwnd;
     IntPtr _mouseHook;
     Native.LowLevelMouseProc? _mouseProc;
-    bool _hookDown;                  // 已经吃掉一次「桌面空白处左键按下」，等它松开
+    bool _hookDown;                  // 正在跟随一次「桌面空白处左键按下」（全程放行给系统桌面，不吞消息）
     int _hookX, _hookY;              // 最近一次光标位置（屏幕物理像素）
     bool _marqueeOn;
     bool _marqueeMoved;
     Point _marqueeStart;
-    Border? _marqueeBand;
+    HashSet<GroupCardControl>? _marqueeBaseCards;       // Ctrl+框选时保留原有选区
+    HashSet<GroupCardControl>? _marqueeOriginalCards;   // Esc 取消时还原框选前选区
     DispatcherTimer? _marqueeTimer;
     List<Rect> _iconRects = new();
     long _iconRectsAt;
@@ -71,6 +73,7 @@ public partial class DesktopWindow : Window
         {
             FitToMonitor();
             ApplyStyle();
+            RefreshIconRectsIfStale();
         };
         SizeChanged += (_, _) => ScheduleStyle();
 
@@ -94,6 +97,15 @@ public partial class DesktopWindow : Window
             () => (AppState.Data.Settings, _clear, _blur));
 
         PreviewKeyDown += OnPreviewKeyDown;
+        // 卡片内部很多按下事件都会标成 Handled（图标点选 / 卡片内框选 / 标题栏拖动），
+        // 用 handledEventsToo 在隧道阶段统一拦截：点到改名框外面就先把改名提交掉。
+        AddHandler(PreviewMouseDownEvent, new MouseButtonEventHandler((_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Left) return;
+            if (HasActiveRename() && !IsRenameBoxSource(e.OriginalSource as DependencyObject))
+                CommitAllRenames(true);
+        }), handledEventsToo: true);
+        Deactivated += (_, _) => CommitAllRenames(true);
         GlassBackdrop.Updated += OnGlassBackdropUpdated;
         GlassBackdrop.PauseWhen = () => _itemDrag.IsDragging;
         DragOver += OnExternalDragOver;
@@ -132,7 +144,7 @@ public partial class DesktopWindow : Window
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
         _hwnd = hwnd;
         HookDesktopMouse();
-        // 桌面图标格子缓存：定时在正常消息循环里刷新（绝不在鼠标钩子里做 COM 枚举）
+        // 桌面图标边界缓存：定时在正常消息循环里刷新（绝不在鼠标钩子里做跨进程读取）
         _iconRectsTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1200) };
         _iconRectsTimer.Tick += (_, _) => { if (IsLoaded && _hwnd != IntPtr.Zero) RefreshIconRectsIfStale(); };
         _iconRectsTimer.Start();
@@ -881,12 +893,13 @@ public partial class DesktopWindow : Window
         _snapGuideElements.Clear();
     }
 
-    // ---------------- 桌面左键框选分组卡 ----------------
+    // ---------------- 桌面左键框选卡片（与系统原生图标框选并行）/ 外部点击提交改名 ----------------
     //
-    // 桌面层窗口的空白处是透明的，左键按在桌面空白处时消息本来会交给系统桌面（系统会自己框选桌面图标）。
-    // 这里挂一个全局鼠标钩子，只接管「桌面空白处（不在卡片上、也不在桌面图标上）」的左键按下：
-    // 吃掉这次按下（系统桌面不再画自己的选框），改在 Overlay 上画我们的选框；框到的分组卡进入「卡片选区」，
-    // 之后按住任意一张选中的卡片（标题栏）拖动，选中的卡片就整组一起移动。
+    // 普通左键按在桌面空白处时绝不吞掉鼠标消息：系统桌面照常画原生选框、选中框里的应用 / 文件图标。
+    // 这里只在旁边「旁观」这次左键按下的起止坐标和拖动轨迹，实时把被框住的分组 / 卡片点亮为选中态。
+    // 松开时系统提交图标选中，我们提交卡片选区（按住 Ctrl 可叠加选择，按 Esc 由系统和我们各自还原选区）。
+    // 同一个钩子还负责捕捉「点在桌面空白处 / 其它窗口上」的鼠标按下：用来提交正在进行的改名
+    // （透明区域鼠标落进资源管理器进程，WPF 的 LostFocus / PreviewMouseLeftButtonDown 收不到）。
 
     void HookDesktopMouse()
     {
@@ -906,27 +919,31 @@ public partial class DesktopWindow : Window
         if (nCode >= 0)
         {
             int msg = wParam.ToInt32();
-            if (msg == Native.WM_LBUTTONDOWN)
+            if (msg == Native.WM_LBUTTONDOWN || msg == Native.WM_RBUTTONDOWN)
             {
                 var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
                 if (_hookDown || _marqueeOn) { _hookDown = false; EndMarquee(true); }   // 上一次的松开没收到：先把上次收尾
+                Point local = ToCanvasPoint(info.X, info.Y);
+                if (IsPointInAnyRenameBox(local))
+                    return Native.CallNextHookEx(_mouseHook, nCode, wParam, lParam);   // 点在改名框里：继续编辑/定位光标
+                if (HasActiveRename())
+                    Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => CommitAllRenames(true)));
+                if (msg != Native.WM_LBUTTONDOWN)
+                    return Native.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
                 if (CanStartMarquee(info.X, info.Y))
                 {
                     _hookDown = true;
                     _hookX = info.X;
                     _hookY = info.Y;
                     Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(BeginMarquee));
-                    return (IntPtr)1;                    // 吃掉：不让系统桌面开始它自己的框选
                 }
             }
             else if (_hookDown && msg == Native.WM_MOUSEMOVE)
             {
-                // 只记录位置，不能吃掉 WM_MOUSEMOVE —— 吃掉了系统就不移动鼠标光标，按住拖动时鼠标会“卡住不动”。
-                // 照常放行即可：系统桌面没收到按下，不会开始它自己的框选。
+                // 只记录位置并放行：系统桌面需要原始鼠标移动来画原生选框。
                 var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
                 _hookX = info.X;
                 _hookY = info.Y;
-                return Native.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
             }
             else if (_hookDown && msg == Native.WM_LBUTTONUP)
             {
@@ -935,26 +952,27 @@ public partial class DesktopWindow : Window
                 _hookY = info.Y;
                 _hookDown = false;
                 Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => EndMarquee(true)));
-                return (IntPtr)1;
+                // 松开也必须放行：让系统桌面收到松开、完成并保留原生图标的选中状态。
             }
         }
         return Native.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
     }
 
-    /// <summary>这次左键按下能不能由我们接管（桌面空白处 = 桌面窗口 + 不在卡片 / 菜单上 + 不在桌面图标上）。</summary>
+    /// <summary>这次左键按下能不能由我们在旁同步框选卡片（只跟随桌面空白处左键，按下本身始终交给系统）。</summary>
     bool CanStartMarquee(int px, int py)
     {
         if (!IsLoaded || _hwnd == IntPtr.Zero) return false;
         if (_resizeCard != null || _draggingCard || _itemDrag.IsDragging || _marqueeOn || _hookDown) return false;
+        if (HasActiveRename()) return false;
 
-        // 桌面右键菜单开着的时候不接管：这一下左键是去「把菜单关掉」的（吞掉的话菜单不会消失）
+        // 桌面右键菜单开着的时候不接管：这一下左键是去「把菜单关掉」的
         if (IsShellMenuOpen()) return false;
 
         IntPtr hit = Native.WindowFromPoint(new Native.POINT { X = px, Y = py });
         if (hit == IntPtr.Zero) return false;
         if (Native.GetAncestor(hit, Native.GA_ROOT) == _hwnd) return false;   // 卡片 / 菜单 / 提示条：交给窗口自己处理
 
-        // 只在桌面层窗口覆盖的那块屏幕上接管（其它显示器上的桌面保持系统原样）
+        // 只在桌面层窗口覆盖的那块屏幕上跟随（其它显示器上的桌面保持系统原样）
         double scale = Native.GetDpiForWindow(_hwnd) / 96.0;
         if (scale <= 0) scale = 1;
         if (px < Left * scale || px >= (Left + Width) * scale || py < Top * scale || py >= (Top + Height) * scale) return false;
@@ -1013,6 +1031,9 @@ public partial class DesktopWindow : Window
         _marqueeOn = true;
         _marqueeMoved = false;
         _marqueeStart = ToCanvasPoint(_hookX, _hookY);
+        var existing = new HashSet<GroupCardControl>(_selCards);
+        _marqueeOriginalCards = existing;
+        _marqueeBaseCards = (Native.GetAsyncKeyState(Native.VK_CONTROL) & 0x8000) != 0 ? new HashSet<GroupCardControl>(existing) : null;
         if (_marqueeTimer == null)
         {
             _marqueeTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
@@ -1030,40 +1051,19 @@ public partial class DesktopWindow : Window
 
         var p = ToCanvasPoint(_hookX, _hookY);
         var rect = new Rect(_marqueeStart, p);
-        if (!_marqueeMoved && rect.Width < 5 && rect.Height < 5) return;
+        if (!_marqueeMoved && rect.Width < 4 && rect.Height < 4) return;
         _marqueeMoved = true;
-        ShowMarqueeBand(rect);
         ApplyMarqueeSelection(rect);
-    }
-
-    void ShowMarqueeBand(Rect rect)
-    {
-        if (_marqueeBand == null)
-        {
-            _marqueeBand = new Border
-            {
-                CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Color.FromArgb(0x30, 0x7A, 0xB8, 0xFF)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0xDD, 0x9C, 0xD0, 0xFF)),
-                BorderThickness = new Thickness(1),
-                Visibility = Visibility.Collapsed,
-            };
-            Overlay.Children.Add(_marqueeBand);
-        }
-        Canvas.SetLeft(_marqueeBand, rect.X);
-        Canvas.SetTop(_marqueeBand, rect.Y);
-        _marqueeBand.Width = Math.Max(1, rect.Width);
-        _marqueeBand.Height = Math.Max(1, rect.Height);
-        _marqueeBand.Visibility = Visibility.Visible;
     }
 
     void ApplyMarqueeSelection(Rect rect)
     {
         var now = new List<GroupCardControl>();
+        if (_marqueeBaseCards != null) now.AddRange(_marqueeBaseCards);
         foreach (var c in CardsCanvas.Children.OfType<GroupCardControl>())
         {
             var r = new Rect(LeftOf(c), TopOf(c), c.ActualWidth, c.ActualHeight);
-            if (r.IntersectsWith(rect)) now.Add(c);
+            if (r.IntersectsWith(rect) && !now.Contains(c)) now.Add(c);
         }
         SetCardSelection(now);
     }
@@ -1074,12 +1074,52 @@ public partial class DesktopWindow : Window
         _marqueeOn = false;
         _marqueeTimer?.Stop();
         _hookDown = false;
-        if (_marqueeBand != null) _marqueeBand.Visibility = Visibility.Collapsed;
-        if (!commit) return;                       // Esc：撤销这次框选，保留原来的选区
-        if (!_marqueeMoved) ClearCardSelection();  // 只是点了一下桌面空白处：取消卡片的选中
+        if (!commit)
+        {
+            // Esc：撤销这次框选，还原框选前的卡片选区（系统桌面同时还原原生图标选区）
+            SetCardSelection(_marqueeOriginalCards ?? Enumerable.Empty<GroupCardControl>());
+        }
+        else if (!_marqueeMoved)
+        {
+            // 快速拉框可能在定时器触发前就已松开：收尾时按最终起止点再算一次
+            var finalRect = new Rect(_marqueeStart, ToCanvasPoint(_hookX, _hookY));
+            if (finalRect.Width >= 4 || finalRect.Height >= 4)
+            {
+                ApplyMarqueeSelection(finalRect);
+                if (_selCards.Count >= 2)
+                    Toasts.Show(ToastLayer, $"已选中 {_selCards.Count} 张卡片 · 按住任意一张选中卡片拖动，即可整组移动");
+            }
+            else
+                ClearCardSelection();  // 只是点了一下桌面空白处：取消卡片的选中
+        }
         else if (_selCards.Count >= 2)
             Toasts.Show(ToastLayer, $"已选中 {_selCards.Count} 张卡片 · 按住任意一张选中卡片拖动，即可整组移动");
         _marqueeMoved = false;
+        _marqueeBaseCards = null;
+        _marqueeOriginalCards = null;
+    }
+
+    bool HasActiveRename() => CardsCanvas.Children.OfType<GroupCardControl>().Any(c => c.IsRenaming);
+
+    bool IsRenameBoxSource(DependencyObject? source) =>
+        CardsCanvas.Children.OfType<GroupCardControl>().Any(c => c.NameContainsRenameBox(source));
+
+    bool IsPointInAnyRenameBox(Point windowPoint)
+    {
+        foreach (var c in CardsCanvas.Children.OfType<GroupCardControl>())
+        {
+            if (!c.IsRenaming) continue;
+            Point local = Root.TranslatePoint(windowPoint, c);
+            if (c.IsPointInRenameBox(local)) return true;
+        }
+        return false;
+    }
+
+    void CommitAllRenames(bool ok)
+    {
+        foreach (var c in CardsCanvas.Children.OfType<GroupCardControl>().ToList())
+            if (c.IsRenaming)
+                c.CommitRenameFromOutside(ok);
     }
 
     /// <summary>设置「卡片选区」（桌面框选的结果）。</summary>

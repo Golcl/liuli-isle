@@ -156,14 +156,84 @@ public static class DesktopIconLayout
     }
 
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr hObject);
+    [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr process, IntPtr address, UIntPtr size, uint allocType, uint protect);
+    [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr process, IntPtr address, UIntPtr size, uint freeType);
+    [DllImport("kernel32.dll")] static extern bool WriteProcessMemory(IntPtr process, IntPtr address, IntPtr buffer, UIntPtr size, out UIntPtr written);
+    [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr process, IntPtr address, IntPtr buffer, UIntPtr size, out UIntPtr read);
+
+    const int LVM_GETITEMCOUNT = 0x1000 + 4;
+    const int LVM_GETITEMRECT = 0x1000 + 14;
 
     /// <summary>
-    /// 桌面上每个图标当前占的格子（屏幕物理像素矩形）。
-    /// 桌面左键框选分组卡时用来判断「这一下是点在桌面图标上还是空白处」：点在图标上就交还给系统。
-    /// 注意：里面是 Shell COM 调用，只能在正常消息循环里调用（定时器 / 普通 UI 事件），
-    /// 绝不能在全局鼠标钩子里调用（钩子回调里会 RPC_E_CANTCALLOUT）。拿不到桌面视图时返回 null。
+    /// 桌面上每个可见图标的真实边界（屏幕物理像素矩形，用于区分「点在图标上拖动」还是「空白处拉框选」）。
+    /// 优先直接读 SysListView32 的 LVM_GETITEMRECT（真实像素边界、自动排除隐藏项、毫秒级完成）；
+    /// 读不到时再退回 IFolderView 网格位置估算。
+    /// 只能在正常消息循环里调用（定时器 / UI 事件），绝不能在全局鼠标钩子里做跨进程读取。
     /// </summary>
     public static List<System.Windows.Rect>? ScreenIconRects()
+    {
+        try
+        {
+            var exact = TryGetExactListViewItemRects();
+            if (exact != null) return exact;
+        }
+        catch { }
+        return ScreenIconRectsFromFolderView();
+    }
+
+    static List<System.Windows.Rect>? TryGetExactListViewItemRects()
+    {
+        var defView = DesktopIcons.FindDefView();
+        var list = defView != IntPtr.Zero ? Native.FindWindowEx(defView, IntPtr.Zero, "SysListView32", null) : IntPtr.Zero;
+        if (list == IntPtr.Zero) return null;
+        int count = SendMessage(list, LVM_GETITEMCOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32();
+        if (count < 0) return null;
+        var result = new List<System.Windows.Rect>(count);
+        if (count == 0) return result;
+
+        GetWindowThreadProcessId(list, out uint pid);
+        IntPtr proc = OpenProcess(0x0400 | 0x0008 | 0x0010 | 0x0020, false, pid);
+        if (proc == IntPtr.Zero) return null;
+        IntPtr remote = IntPtr.Zero;
+        IntPtr local = IntPtr.Zero;
+        try
+        {
+            remote = VirtualAllocEx(proc, IntPtr.Zero, (UIntPtr)16, 0x3000 /* MEM_COMMIT | MEM_RESERVE */, 0x04 /* PAGE_READWRITE */);
+            local = Marshal.AllocHGlobal(16);
+            if (remote == IntPtr.Zero) return null;
+            POINT origin = default;
+            if (!ClientToScreen(list, ref origin)) return null;
+            for (int i = 0; i < count; i++)
+            {
+                Marshal.WriteInt32(local, 0, 0);   // LVIR_BOUNDS = 0
+                Marshal.WriteInt32(local, 4, 0);
+                Marshal.WriteInt32(local, 8, 0);
+                Marshal.WriteInt32(local, 12, 0);
+                if (!WriteProcessMemory(proc, remote, local, (UIntPtr)16, out _)) continue;
+                IntPtr ok = SendMessage(list, LVM_GETITEMRECT, (IntPtr)i, remote);
+                if (ok == IntPtr.Zero) continue;
+                if (!ReadProcessMemory(proc, remote, local, (UIntPtr)16, out _)) continue;
+                int l = Marshal.ReadInt32(local, 0), t = Marshal.ReadInt32(local, 4);
+                int r = Marshal.ReadInt32(local, 8), b = Marshal.ReadInt32(local, 12);
+                if (r - l > 0 && b - t > 0)
+                    result.Add(new System.Windows.Rect(origin.X + l, origin.Y + t, r - l, b - t));
+            }
+            return result;
+        }
+        catch { return null; }
+        finally
+        {
+            if (local != IntPtr.Zero) Marshal.FreeHGlobal(local);
+            if (remote != IntPtr.Zero) VirtualFreeEx(proc, remote, UIntPtr.Zero, 0x8000 /* MEM_RELEASE */);
+            CloseHandle(proc);
+        }
+    }
+
+    static List<System.Windows.Rect>? ScreenIconRectsFromFolderView()
     {
         var rects = new List<System.Windows.Rect>();
         var fv = GetView();
