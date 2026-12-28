@@ -550,9 +550,9 @@ public sealed class CalendarCardContent : UserControl
                 text.Text = showCellInfo ? date.Day.ToString(CultureInfo.InvariantCulture) : "";
                 lunarText.Text = subLabel;
                 cell.Height = 38;
-                cell.Margin = isToday ? new Thickness(1.2, 2, 1.2, 2) : new Thickness(1.4, 2, 1.4, 2);
-                cell.CornerRadius = new CornerRadius(isToday ? 19 : 8);
-                _dayHoverVeils[row, col].CornerRadius = new CornerRadius(isToday ? 18 : 7);
+                cell.Margin = new Thickness(1.4, 2, 1.4, 2);
+                cell.CornerRadius = new CornerRadius(8);
+                _dayHoverVeils[row, col].CornerRadius = new CornerRadius(7);
                 Panel.SetZIndex(cell, isToday ? 10 : 0);
                 if (isToday)
                 {
