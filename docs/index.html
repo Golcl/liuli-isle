@@ -205,12 +205,12 @@
 
 <main id="top">
   <section class="hero wrap">
-    <span class="badge"><i></i>Windows 10 / 11 · x64 · 免安装</span>
+    <span class="badge"><i></i>Windows 10 / 11 · x64 · 一键安装</span>
     <h1>琉璃岛<span>LIULI ISLE</span></h1>
     <p class="tagline">把散落在桌面上的图标按组收进一块块「琉璃」卡片，桌面从此干净清爽。卡片可自由拖动、排序，圆角、模糊、阴影、液态玻璃折射实时可调，还内置了 Windows 11 任务栏毛玻璃。</p>
 
     <div class="cta">
-      <a class="btn btn-primary" id="dl" href="https://github.com/Golcl/liuli-isle/releases/download/v0.3.2/LiuliIsle-v0.3.2-win-x64.zip">
+      <a class="btn btn-primary" id="dl" href="https://github.com/Golcl/liuli-isle/releases/download/v0.3.3/LiuliIsle-Setup-0.3.3.exe">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
         下载 Windows 版
       </a>
@@ -220,7 +220,7 @@
       </a>
     </div>
     <p class="meta">
-      <b>v<span id="dlVer">0.3.2</span></b><span class="dot">·</span><span id="dlName">LiuliIsle-v0.3.2-win-x64.zip</span><span class="dot">·</span><span id="dlSize">92 MB</span><span class="dot">·</span>自带 .NET 运行时，解压即用
+      <b>v<span id="dlVer">0.3.3</span></b><span class="dot">·</span><span id="dlName">LiuliIsle-Setup-0.3.3.exe</span><span class="dot">·</span><span id="dlSize">62 MB</span><span class="dot">·</span>安装包一键安装 · 自带 .NET 运行时
     </p>
   </section>
 
@@ -279,27 +279,27 @@
 
   <section id="install" class="wrap">
     <h2>下载与安装</h2>
-    <p class="sub">免安装，三步就能用上。</p>
+    <p class="sub">下载安装包，三步就能用上。</p>
     <div class="steps">
       <div class="card step">
         <div class="n">1</div>
-        <h3>下载并解压</h3>
-        <p>点上面的「下载 Windows 版」获取 <code>LiuliIsle-v0.3.2-win-x64.zip</code>，解压到任意目录（例如 <code>D:\application\LiuliIsle</code>）。</p>
+        <h3>下载安装包</h3>
+        <p>点上面的「下载 Windows 版」直接获取 <code>LiuliIsle-Setup-0.3.3.exe</code> 安装包。</p>
       </div>
       <div class="card step">
         <div class="n">2</div>
-        <h3>运行</h3>
-        <p>双击 <code>LiuliIsle.exe</code>，程序会常驻托盘（图标默认在托盘折叠区）；想放桌面快捷方式，右键发送到桌面即可。</p>
+        <h3>一键安装</h3>
+        <p>双击安装包，按提示选择安装位置并点击「安装」，完成后会自动启动琉璃岛。</p>
       </div>
       <div class="card step">
         <div class="n">3</div>
         <h3>开始整理</h3>
-        <p>托盘右键 →「桌面管理器」新建分组，把桌面图标拖进卡片就行。改完样式实时生效。</p>
+        <p>托盘右键 →「打开桌面管理器」新建分组，把桌面图标拖进卡片就行；也可从开始菜单点击「琉璃岛」启动。</p>
       </div>
     </div>
     <div class="notes">
       <div class="note card"><b>系统要求</b><br>Windows 10 2004 及以上，推荐 Windows 11（任务栏毛玻璃仅 Windows 11 有效）；x64 系统。</div>
-      <div class="note card"><b>数据与卸载</b><br>分组和设置保存在 exe 同级的 <code>data\liuli.json</code>；托盘右键退出后，直接删除文件夹即为卸载。</div>
+      <div class="note card"><b>数据与卸载</b><br>分组和设置保存在安装目录的 <code>data\liuli.json</code>，升级安装会自动保留；卸载可在 Windows「设置 → 应用 → 安装的应用」中找到「琉璃岛」直接卸载。</div>
     </div>
   </section>
 </main>
@@ -322,7 +322,7 @@
     if (!res.ok) return;
     var rel = await res.json();
     var assets = rel.assets || [];
-    var asset = assets.filter(function (a) { return /win-x64\.zip$/i.test(a.name); })[0] || assets[0];
+    var asset = assets.filter(function (a) { return /-Setup.*\.exe$/i.test(a.name); })[0] || assets.filter(function (a) { return /\.exe$/i.test(a.name); })[0];
     if (!asset) return;
     var dl = document.getElementById('dl');
     dl.href = asset.browser_download_url;

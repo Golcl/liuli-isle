@@ -12,13 +12,13 @@
 
 下载页面：<https://golcl.github.io/liuli-isle/>
 
-也可以直接下载最新版安装包：[LiuliIsle-v0.3.2-win-x64.zip](https://github.com/Golcl/liuli-isle/releases/download/v0.3.2/LiuliIsle-v0.3.2-win-x64.zip)（约 92 MB，已自带 .NET 运行时，无需另装），历史版本见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
+也可以直接下载最新版安装包：[LiuliIsle-Setup-0.3.3.exe](https://github.com/Golcl/liuli-isle/releases/download/v0.3.3/LiuliIsle-Setup-0.3.3.exe)（已自带 .NET 运行时，无需另装），历史版本和免安装 zip 见 [Releases](https://github.com/Golcl/liuli-isle/releases)。
 
-1. 解压到任意目录（例如 `D:\application\LiuliIsle`）
-2. 双击 `LiuliIsle.exe` 运行，程序会常驻托盘（图标默认在托盘折叠区）
-3. 托盘右键 →「桌面管理器」开始分组；想放桌面快捷方式的话，给 `LiuliIsle.exe` 发送到桌面快捷方式即可
+1. 下载并双击运行 `LiuliIsle-Setup-0.3.3.exe` 安装包，按提示选择安装位置并安装
+2. 安装完成后会自动启动琉璃岛（也可从开始菜单点击「琉璃岛」），程序常驻托盘（图标默认在托盘折叠区）
+3. 托盘右键 →「桌面管理器」开始分组；卸载可直接在 Windows「设置 → 应用 → 安装的应用」里找到「琉璃岛」卸载
 
-> 当前版本：v0.3.2 · Windows 10 2004+ / Windows 11（x64）
+> 当前版本：v0.3.3 · Windows 10 2004+ / Windows 11（x64）
 
 ## 功能
 
@@ -83,6 +83,7 @@ src/LiuliIsle/          WPF 主程序（.NET 9, net9.0-windows10.0.26100.0）
 assets/                 图标 (icon.ico / icon.svg) 与默认壁纸
 mockup/                 早期 HTML 视觉原型
 docs/                   下载页面 index.html（GitHub Pages）与截图
+installer/              Inno Setup 安装包脚本（LiuliIsle.iss）与简体中文语言包；dotnet publish 后用 build-installer.ps1 生成 .exe 安装包
 ```
 
 ## 第三方组件与许可

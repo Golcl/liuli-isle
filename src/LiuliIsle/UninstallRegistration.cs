@@ -25,6 +25,13 @@ public static class UninstallRegistration
             if (string.IsNullOrEmpty(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
 
             string dir = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+            // Inno Setup 安装版：由安装器自己的 _is1 卸载项负责，避免出现两条「琉璃岛」
+            if (File.Exists(Path.Combine(dir, "unins000.exe")))
+            {
+                try { Registry.CurrentUser.DeleteSubKey(UninstallKey, throwOnMissingSubKey: false); } catch { }
+                return;
+            }
+
             var v = Assembly.GetExecutingAssembly().GetName().Version;
             string version = v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "0.3.2";
 
