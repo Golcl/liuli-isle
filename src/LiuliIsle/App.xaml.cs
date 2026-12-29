@@ -124,9 +124,9 @@ public partial class App : Application
         };
         _tray.MouseUp += (_, e) =>
         {
-            if (e.Button == Forms.MouseButtons.Right) ShowTrayMenu();
+            if (e.Button == Forms.MouseButtons.Left) OpenManager();
+            else if (e.Button == Forms.MouseButtons.Right) ShowTrayMenu();
         };
-        _tray.DoubleClick += (_, _) => OpenManager();
     }
 
     static void ShowTrayMenu() => TrayMenu.Toggle(new TrayMenuItem[]

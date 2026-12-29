@@ -1456,7 +1456,12 @@ public partial class SettingsWindow : Window
             AppState.NotifyStyle(this);
         });
         AddRow(updateStack, "自动检查新版本", _swAutoUpdate, "启动后自动检测 GitHub 上的最新版本，有新版本时弹窗提醒");
-        _btnCheckUpdate = new Button { Content = "检查更新", Style = (Style)FindResource("HeaderCardButton") };
+        _btnCheckUpdate = new Button
+        {
+            Content = "检查更新",
+            Style = (Style)FindResource("HeaderCardButton"),
+            Background = new SolidColorBrush(Color.FromArgb(0xD9, 0x0A, 0x84, 0xFF)),
+        };
         _btnCheckUpdate.Click += (_, _) => UpdateService.CheckFromUser();
         AddRow(updateStack, "版本更新", _btnCheckUpdate, "从 GitHub Release 获取安装包，下载后自动重启完成升级");
         GeneralStack.Children.Add(updateGroup);

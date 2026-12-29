@@ -13,6 +13,7 @@
     <Window.Resources>
         <Style x:Key="HeaderCardButton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource Label}"/>
+            <Setter Property="Background" Value="#D90A84FF"/>
             <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Height" Value="32"/>
